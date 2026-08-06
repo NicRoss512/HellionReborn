@@ -1,0 +1,68 @@
+// =============================================================================
+// Mat_CME.usf — Custom HLSL нода для Material Editor
+// Корональный выброс массы: ударная волна, плазменный пузырь, flux rope
+// =============================================================================
+// Inputs: WorldPos (float3), SunCenter (float3), SunRadius (float),
+//         CameraDir (float3), Normal (float3), Time (float),
+//         CMEDirection (float3), CMEPhase (float), CMESpeed (float),
+//         CMESpread (float), CMEColor (float3), CMEIntensity (float),
+//         ShockFrontIntensity (float), FluxRopeVisibility (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+#include "/Plugin/RealisticSun/SunCommon.ush"
+
+float3 toPoint = WorldPos - SunCenter;
+float dist = length(toPoint);
+float r = dist / SunRadius;
+float3 dir = toPoint / dist;
+
+// Направление CME
+float3 cmeDir = normalize(CMEDirection);
+float cmeAngle = acos(saturate(dot(dir, cmeDir)));
+
+// Фронт выброса движется наружу
+float frontR = 1.0 + CMEPhase * CMESpeed * 5.0;
+float frontThickness = 0.1 + CMEPhase * 0.3;
+
+// === Ударная волна (shock front) ===
+float shockDist = abs(r - frontR);
+float shockMask = exp(-shockDist * shockDist / (frontThickness * 0.1));
+shockMask *= smoothstep(CMESpread * 1.5, 0.0, cmeAngle); // Конусная форма
+
+// === Тело CME (плазменный пузырь) ===
+float bodyMask = smoothstep(frontR, 1.0, r) * smoothstep(CMESpread, 0.0, cmeAngle);
+bodyMask *= (1.0 - smoothstep(frontR - frontThickness, frontR, r) * 0.5);
+
+// Внутренняя структура: витой магнитный канат (flux rope)
+float3 localPos = toPoint - cmeDir * dot(toPoint, cmeDir);
+float localAngle = atan2(
+    dot(localPos, cross(cmeDir, float3(0,0,1))),
+    dot(localPos, cross(cmeDir, cross(cmeDir, float3(0,0,1))))
+);
+float ropePattern = sin(localAngle * 3.0 + r * 10.0 - Time * 2.0);
+ropePattern = ropePattern * 0.5 + 0.5;
+ropePattern = pow(ropePattern, 2.0);
+
+// Турбулентность
+float turb = FBM(dir * 8.0 + float3(0, 0, Time * 0.5), 3, 2.0, 0.5);
+
+// === Compositing ===
+float shock = shockMask * ShockFrontIntensity;
+float body = bodyMask * (0.5 + turb * 0.3 + ropePattern * FluxRopeVisibility * 0.5);
+
+float totalCME = shock + body;
+
+// Затухание при распространении
+totalCME *= exp(-CMEPhase * 0.5);
+
+// Появление
+totalCME *= smoothstep(0.0, 0.1, CMEPhase);
+
+// Цвет: ударная волна ярче и белее
+float3 bodyColor = CMEColor;
+float3 shockColor = float3(1.0, 0.95, 0.9);
+float3 finalColor = lerp(bodyColor, shockColor, shockMask / max(totalCME, 0.001));
+
+EmissiveOut = finalColor * totalCME * CMEIntensity;
+OpacityOut = saturate(totalCME);

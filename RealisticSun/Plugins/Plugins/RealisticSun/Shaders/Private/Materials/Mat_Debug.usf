@@ -1,0 +1,24 @@
+// =============================================================================
+// Mat_Debug.usf — Debug Visualization для Material Editor
+// Визуализация отдельных каналов солнечных материалов
+// =============================================================================
+// Input: DebugMode (float), granulation (float), sunspotDark (float),
+//        limbDark (float), blackbodyColor (float3), UV (float2), Normal (float3)
+// Output: float4
+
+// Debug visualization
+if (DebugMode > 0.5)
+{
+    if (DebugMode < 1.5)
+        return float4(granulation.xxx, 1); // Только грануляция
+    else if (DebugMode < 2.5)
+        return float4(1.0 - sunspotDark, 1.0 - sunspotDark, 1.0 - sunspotDark, 1);
+    else if (DebugMode < 3.5)
+        return float4(limbDark, limbDark, limbDark, 1);
+    else if (DebugMode < 4.5)
+        return float4(blackbodyColor, 1);
+    else if (DebugMode < 5.5)
+        return float4(UV.x, UV.y, 0, 1);
+    else if (DebugMode < 6.5)
+        return float4(Normal * 0.5 + 0.5, 1);
+}

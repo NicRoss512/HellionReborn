@@ -1,0 +1,43 @@
+{
+	"FileVersion": 3,
+	"Name": "RealisticSunPlugin",
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Realistic Sun",
+	"Description": "Physically-based realistic sun rendering plugin for Unreal Engine 5.6 with Vulkan support. Features granulation, sunspots, corona, chromosphere, prominences, and optical effects.",
+	"Category": "Rendering|Effects",
+	"CreatedBy": "Solar Systems",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "RealisticSun",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		}
+	],
+	"TargetPlatforms": [
+		"Linux",
+		"Win64"
+	]
+}

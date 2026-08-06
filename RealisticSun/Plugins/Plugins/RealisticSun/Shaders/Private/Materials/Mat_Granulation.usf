@@ -1,0 +1,41 @@
+// =============================================================================
+// Mat_Granulation.usf — Custom HLSL нода для Material Editor
+// Грануляция фотосферы (конвективные ячейки Бенара)
+// =============================================================================
+// Input: UV (float2), Time (float), Scale (float), Speed (float), Contrast (float)
+// Output: float3 (x=cell_value, y=edge, z=super_granulation)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+
+// Сферическая проекция для избежания полярных артефактов
+float phi = UV.x * 6.28318;
+float theta = UV.y * 3.14159;
+float3 spherePos = float3(
+    sin(theta) * cos(phi),
+    sin(theta) * sin(phi),
+    cos(theta)
+);
+
+// Грануляция (Voronoi конвекция)
+float3 p = spherePos * Scale;
+p.z += Time * Speed * 10.0;
+
+VoronoiResult vr = Voronoi3D(p, 0.95);
+
+// Конвективные ячейки: центр светлый, края тёмные
+float cellPattern = 1.0 - smoothstep(0.0, 0.5, vr.dist1);
+float edgePattern = 1.0 - smoothstep(0.0, 0.08, vr.edge);
+
+// Супергрануляция (крупные ячейки)
+float3 sp = spherePos * (Scale * 0.15);
+sp.z += Time * Speed * 2.0;
+VoronoiResult svr = Voronoi3D(sp, 0.8);
+float superGranulation = 1.0 - smoothstep(0.0, 0.4, svr.dist1);
+
+// Модуляция FBM для мелких деталей
+float detail = FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 5.0), 3, 2.2, 0.45);
+
+float result = lerp(cellPattern, cellPattern + edgePattern * 0.3, Contrast);
+result += detail * 0.05;
+
+return float3(result, edgePattern, superGranulation);

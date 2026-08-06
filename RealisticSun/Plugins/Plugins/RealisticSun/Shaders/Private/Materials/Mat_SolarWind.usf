@@ -1,0 +1,22 @@
+// =============================================================================
+// Mat_SolarWind.usf — Custom HLSL нода для Material Editor
+// Солнечный ветер: мягкие светящиеся частицы для Niagara
+// =============================================================================
+// Particle material — мягкая светящаяся точка
+// Inputs: ParticleColor (float4), UV (float2), Intensity (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+float2 center = UV - float2(0.5, 0.5);
+float dist = length(center);
+
+// Мягкая круглая частица с ярким центром
+float core = exp(-dist * dist / 0.02);
+float glow = exp(-dist * dist / 0.08) * 0.3;
+
+float brightness = (core + glow) * Intensity;
+
+// Цвет из Niagara (Dynamic Parameter)
+float3 color = ParticleColor.rgb;
+
+EmissiveOut = color * brightness;
+OpacityOut = saturate(brightness) * ParticleColor.a;

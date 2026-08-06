@@ -1,0 +1,71 @@
+// ============================================================
+// RealisticSun — Granulation Shader
+// Солнечная грануляция: конвективные ячейки ~1000 км
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+
+// ============================================================
+// Параметры (из Material Parameter Collection)
+// ============================================================
+float GranulationScale;      // Масштаб гранул
+float GranulationIntensity;  // Интенсивность
+float ConvectionSpeed;       // Скорость конвекции
+float Time;                  // Время
+
+// ============================================================
+// Грануляция
+// Voronoi-клетки с яркими центрами и тёмными границами
+// Моделирует конвективные ячейки фотосферы
+// ============================================================
+float3 ComputeGranulation(float3 WorldNormal, float3 LocalPosition)
+{
+    // Проецируем на сферические координаты
+    float3 SpherePos = normalize(LocalPosition) * GranulationScale;
+
+    // Анимированный Voronoi для живых конвективных ячеек
+    VoronoiResult Voronoi = AnimatedVoronoi3D(SpherePos, Time * ConvectionSpeed);
+
+    // Расстояние до границы ячейки (межгранулярные дорожки)
+    float EdgeDist = Voronoi.Distance2 - Voronoi.Distance1;
+
+    // Яркость ячейки: центр яркий, края тёмные
+    float CellBrightness = saturate(EdgeDist * 3.0);
+
+    // Добавляем мелкую турбулентность внутри ячеек
+    float Turbulence = FBM3D(SpherePos * 3.0 + float3(Time * 0.05, 0, 0), 3, 2.0, 0.5);
+    CellBrightness += Turbulence * 0.05;
+
+    // Интенсивность конвективного потока (центр ячейки — восходящий поток)
+    float ConvectionIntensity = saturate(1.0 - Voronoi.Distance1 * 2.0);
+
+    // Супергрануляция (крупномасштабная ~30000 км)
+    float SuperGranulation = SimplexNoise3D(SpherePos * 0.1 + float3(Time * 0.01, 0, 0));
+    SuperGranulation = SuperGranulation * 0.5 + 0.5;
+
+    // Цветовая вариация: яркие гранулы чуть голубее, тёмные дорожки чуть краснее
+    float3 BrightColor = float3(1.02, 1.0, 0.98);  // Чуть голубоватый
+    float3 DarkColor = float3(0.85, 0.80, 0.75);    // Чуть красноватый
+
+    float3 GranColor = lerp(DarkColor, BrightColor, CellBrightness);
+    GranColor *= lerp(0.95, 1.05, SuperGranulation);
+
+    // Финальный результат с интенсивностью
+    return lerp(float3(1, 1, 1), GranColor, GranulationIntensity);
+}
+
+// ============================================================
+// Displacement для вершинного шейдера
+// Гранулы слегка выпуклые (конвективные ячейки)
+// ============================================================
+float ComputeGranulationDisplacement(float3 LocalPosition)
+{
+    float3 SpherePos = normalize(LocalPosition) * GranulationScale;
+    VoronoiResult Voronoi = AnimatedVoronoi3D(SpherePos, Time * ConvectionSpeed);
+
+    float EdgeDist = Voronoi.Distance2 - Voronoi.Distance1;
+    float Height = saturate(EdgeDist * 2.0) * 0.002; // Очень малый displacement
+
+    return Height * GranulationIntensity;
+}

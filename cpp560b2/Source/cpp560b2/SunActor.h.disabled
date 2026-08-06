@@ -1,0 +1,327 @@
+// SunActor.h
+// Актор Солнца с процедурными шейдерами
+// Включает: грануляцию, пятна, протуберанцы, корону
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "CelestialBodyActor.h"
+#include "GameFramework/Actor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "SunActor.generated.h"
+
+// ============================================================================
+// Структура данных для солнечного пятна
+// ============================================================================
+
+USTRUCT(BlueprintType)
+struct FSunspotData
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    FVector Position = FVector::ZeroVector;  // Позиция на сфере (нормализованная)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float UmbraRadius = 0.02f;  // Радиус умбры (в радиусах Солнца)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float PenumbraRadius = 0.05f;  // Радиус полутени
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Intensity = 0.2f;  // Интенсивность затемнения (0-1)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Lifetime = 86400.0f;  // Время жизни в секундах (по умолчанию 1 день)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Age = 0.0f;  // Возраст пятна
+};
+
+// ============================================================================
+// Структура данных для протуберанца
+// ============================================================================
+
+USTRUCT(BlueprintType)
+struct FProminenceData
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    FVector Origin = FVector::ZeroVector;  // Точка начала на поверхности
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    FVector Direction = FVector::ForwardVector;  // Направление арки
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Height = 50000.0f;  // Высота в км
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Width = 100000.0f;  // Ширина арки в км
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Intensity = 1.0f;  // Интенсивность
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    float Speed = 0.05f;  // Скорость анимации
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    FLinearColor Color = FLinearColor(1.0f, 0.4f, 0.1f);  // Цвет
+};
+
+// ============================================================================
+// Делегаты для событий
+// ============================================================================
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSunspotAppeared);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSunspotDisappeared);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSolarFlare);
+
+// ============================================================================
+// Актор Солнца
+// ============================================================================
+
+UCLASS()
+class CPP560B2_API ASunActor : public ACelestialBodyActor
+{
+    GENERATED_BODY()
+
+public:
+    ASunActor();
+
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaTime) override;
+
+    // ========================================================================
+    // Компоненты
+    // ========================================================================
+
+    // Меш короны (большая сфера с прозрачным материалом)
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    UStaticMeshComponent* CoronaMesh;
+
+    // Меш протуберанцев
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    UStaticMeshComponent* ProminenceMesh;
+
+    // Post-process для эффектов свечения
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    UPostProcessComponent* PostProcess;
+
+    // ========================================================================
+    // Параметры Солнца
+    // ========================================================================
+
+    // Радиус Солнца в метрах (по умолчанию 696 340 км)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Physical")
+    double SunRadiusMeters = 696340000.0;
+
+    // Температура поверхности в Кельвинах
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Physical")
+    float SurfaceTemperature = 5778.0f;
+
+    // Период вращения в секундах (по умолчанию ~25 дней)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Physical")
+    float RotationPeriod = 2160000.0f;
+
+    // ========================================================================
+    // Параметры грануляции
+    // ========================================================================
+
+    // Масштаб грануляции
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Granulation")
+    float GranulationScale = 50.0f;
+
+    // Скорость анимации грануляции
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Granulation")
+    float GranulationSpeed = 0.1f;
+
+    // Интенсивность грануляции (0-1)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Granulation")
+    float GranulationIntensity = 0.3f;
+
+    // Степень лимб-затемнения
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Granulation")
+    float LimbDarkeningPower = 0.4f;
+
+    // ========================================================================
+    // Параметры солнечных пятен
+    // ========================================================================
+
+    // Включить солнечные пятна
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Sunspots")
+    bool bEnableSunspots = true;
+
+    // Плотность процедурных пятен (0-1)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Sunspots")
+    float SunspotDensity = 0.5f;
+
+    // Интенсивность умбры (0-1, чем меньше, тем темнее)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Sunspots")
+    float UmbraIntensity = 0.2f;
+
+    // Ширина полутени относительно умбры
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Sunspots")
+    float PenumbraWidth = 1.5f;
+
+    // Явно заданные пятна
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Sunspots")
+    TArray<FSunspotData> Sunspots;
+
+    // ========================================================================
+    // Параметры протуберанцев
+    // ========================================================================
+
+    // Включить протуберанцы
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Prominences")
+    bool bEnableProminences = true;
+
+    // Высота протуберанцев в км
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Prominences")
+    float ProminenceHeight = 50000.0f;
+
+    // Интенсивность протуберанцев
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Prominences")
+    float ProminenceIntensity = 1.0f;
+
+    // Скорость анимации
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Prominences")
+    float ProminenceSpeed = 0.05f;
+
+    // Явно заданные протуберанцы
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Prominences")
+    TArray<FProminenceData> Prominences;
+
+    // ========================================================================
+    // Параметры короны
+    // ========================================================================
+
+    // Включить корону
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    bool bEnableCorona = true;
+
+    // Внутренний радиус короны (в радиусах Солнца)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    float CoronaInnerRadius = 1.0f;
+
+    // Внешний радиус короны (в радиусах Солнца)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    float CoronaOuterRadius = 3.0f;
+
+    // Интенсивность короны
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    float CoronaIntensity = 2.0f;
+
+    // Степень затухания короны
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    float CoronaFalloff = 2.0f;
+
+    // Количество лучей (streamers)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Corona")
+    int32 StreamerCount = 12;
+
+    // ========================================================================
+    // Цвета
+    // ========================================================================
+
+    // Цвет центра Солнца
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Colors")
+    FLinearColor CoreColor = FLinearColor(1.0f, 0.95f, 0.8f);
+
+    // Цвет края Солнца
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Colors")
+    FLinearColor EdgeColor = FLinearColor(1.0f, 0.6f, 0.2f);
+
+    // Цвет короны
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Colors")
+    FLinearColor CoronaColor = FLinearColor(1.0f, 0.9f, 0.7f);
+
+    // Цвет протуберанцев
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun|Colors")
+    FLinearColor ProminenceColor = FLinearColor(1.0f, 0.4f, 0.1f);
+
+    // ========================================================================
+    // События
+    // ========================================================================
+
+    UPROPERTY(BlueprintAssignable, Category = "Sun|Events")
+    FOnSunspotAppeared OnSunspotAppeared;
+
+    UPROPERTY(BlueprintAssignable, Category = "Sun|Events")
+    FOnSunspotDisappeared OnSunspotDisappeared;
+
+    UPROPERTY(BlueprintAssignable, Category = "Sun|Events")
+    FOnSolarFlare OnSolarFlare;
+
+    // ========================================================================
+    // Функции
+    // ========================================================================
+
+    // Добавить солнечное пятно
+    UFUNCTION(BlueprintCallable, Category = "Sun|Sunspots")
+    void AddSunspot(const FVector& Position, float UmbraRadius, float PenumbraRadius);
+
+    // Удалить солнечное пятно
+    UFUNCTION(BlueprintCallable, Category = "Sun|Sunspots")
+    void RemoveSunspot(int32 Index);
+
+    // Очистить все пятна
+    UFUNCTION(BlueprintCallable, Category = "Sun|Sunspots")
+    void ClearSunspots();
+
+    // Добавить протуберанец
+    UFUNCTION(BlueprintCallable, Category = "Sun|Prominences")
+    void AddProminence(const FVector& Origin, const FVector& Direction, float Height);
+
+    // Удалить протуберанец
+    UFUNCTION(BlueprintCallable, Category = "Sun|Prominences")
+    void RemoveProminence(int32 Index);
+
+    // Очистить все протуберанцы
+    UFUNCTION(BlueprintCallable, Category = "Sun|Prominences")
+    void ClearProminences();
+
+    // Вызвать солнечную вспышку
+    UFUNCTION(BlueprintCallable, Category = "Sun|Events")
+    void TriggerSolarFlare(float Intensity, const FVector& Direction);
+
+    // Обновить параметры материалов
+    UFUNCTION(BlueprintCallable, Category = "Sun|Materials")
+    void UpdateMaterialParameters();
+
+    // Получить время симуляции
+    UFUNCTION(BlueprintPure, Category = "Sun|Time")
+    float GetSimulationTime() const { return SimulationTime; }
+
+protected:
+    // Время симуляции
+    UPROPERTY()
+    float SimulationTime = 0.0f;
+
+    // Динамические материалы
+    UPROPERTY()
+    UMaterialInstanceDynamic* SunMaterial;
+
+    UPROPERTY()
+    UMaterialInstanceDynamic* CoronaMaterialInstance;
+
+    UPROPERTY()
+    UMaterialInstanceDynamic* ProminenceMaterialInstance;
+
+    // Инициализация материалов
+    void InitializeMaterials();
+
+    // Обновление пятен
+    void UpdateSunspots(float DeltaTime);
+
+    // Обновление протуберанцев
+    void UpdateProminences(float DeltaTime);
+
+    // Генерация процедурных пятен
+    void GenerateProceduralSunspots();
+
+    // Генерация процедурных протуберанцев
+    void GenerateProceduralProminences();
+};

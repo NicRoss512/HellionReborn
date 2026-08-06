@@ -1,0 +1,79 @@
+// ============================================================
+// RealisticSun — Final Compositing Shader
+// Post-process для финального композитинга всех слоёв
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+
+// Inputs
+Texture2D SceneColorTexture;
+SamplerState SceneColorSampler;
+
+Texture2D SunPhotosphereTexture;
+SamplerState SunPhotosphereSampler;
+
+Texture2D SunCoronaTexture;
+SamplerState SunCoronaSampler;
+
+float BloomIntensity;
+float Time;
+
+// ============================================================
+// Tone Mapping для HDR солнца
+// ACES Filmic
+// ============================================================
+float3 ACESFilm(float3 x)
+{
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+}
+
+// ============================================================
+// Composite PS
+// ============================================================
+float4 CompositePS(
+    float4 SvPosition : SV_POSITION,
+    float2 UV : TEXCOORD0
+) : SV_Target0
+{
+    float3 SceneColor = SceneColorTexture.Sample(SceneColorSampler, UV).rgb;
+
+    // Солнце уже отрендерено в SceneColor через forward pass
+    // Здесь добавляем пост-эффекты
+
+    // Bloom (упрощённый гауссов для демонстрации)
+    float3 Bloom = float3(0, 0, 0);
+    float BloomSize = 0.003;
+    float TotalWeight = 0.0;
+
+    for (int x = -4; x <= 4; x++)
+    for (int y = -4; y <= 4; y++)
+    {
+        float2 Offset = float2(x, y) * BloomSize;
+        float Weight = exp(-dot(Offset, Offset) / (2.0 * BloomSize * BloomSize));
+        float3 Sample = SceneColorTexture.Sample(SceneColorSampler, UV + Offset).rgb;
+
+        // Threshold — только яркие пиксели
+        float Luminance = dot(Sample, float3(0.2126, 0.7152, 0.0722));
+        if (Luminance > 1.0)
+        {
+            Bloom += Sample * Weight;
+        }
+        TotalWeight += Weight;
+    }
+
+    Bloom /= max(TotalWeight, 0.001);
+    Bloom *= BloomIntensity;
+
+    // Финальный цвет
+    float3 FinalColor = SceneColor + Bloom;
+
+    // Tone mapping
+    FinalColor = ACESFilm(FinalColor);
+
+    return float4(FinalColor, 1.0);
+}

@@ -1,0 +1,9 @@
+// =============================================================================
+// Mat_BlackbodyColor.usf — Custom HLSL нода для Material Editor
+// Цвет абсолютно чёрного тела по температуре
+// =============================================================================
+// Input: Temperature (float)
+// Output: float3
+
+#include "/Plugin/RealisticSun/SunCommon.ush"
+return BlackbodyColor(Temperature);

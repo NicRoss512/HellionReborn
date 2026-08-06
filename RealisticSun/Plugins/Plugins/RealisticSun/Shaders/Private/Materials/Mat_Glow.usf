@@ -1,0 +1,36 @@
+// =============================================================================
+// Mat_Glow.usf — Custom HLSL нода для Material Editor
+// Glow / Atmospheric Scattering: мягкое свечение вокруг Солнца
+// =============================================================================
+// Glow sphere — рисуется на сфере ещё большей чем корона
+// Inputs: WorldPos (float3), SunCenter (float3), SunRadius (float),
+//         CameraDir (float3), Normal (float3),
+//         GlowColor (float3), GlowIntensity (float),
+//         GlowFalloff (float), Temperature (float), Time (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunCommon.ush"
+
+float3 toSun = WorldPos - SunCenter;
+float dist = length(toSun);
+float r = dist / SunRadius;
+
+// Цвет из температуры
+float3 bbColor = BlackbodyColor(Temperature);
+
+// Мягкое экспоненциальное затухание
+float glow = pow(max(1.0 / r, 0.0), GlowFalloff);
+
+// Fresnel для объёмности
+float fresnel = pow(1.0 - saturate(dot(Normal, CameraDir)), 2.0);
+
+float brightness = glow * fresnel * GlowIntensity;
+
+// Мягкое мерцание (scintillation)
+float scintillation = 0.95 + 0.05 * sin(Time * 1.0 + r * 10.0);
+
+float3 finalColor = GlowColor * bbColor * brightness * scintillation;
+float alpha = saturate(brightness * 0.5);
+
+EmissiveOut = finalColor;
+OpacityOut = alpha;

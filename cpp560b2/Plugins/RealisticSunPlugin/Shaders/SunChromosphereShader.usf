@@ -1,0 +1,444 @@
+// ============================================
+// Sun Chromosphere and Prominences Shader
+// UE5.6 Native HLSL Implementation
+// ============================================
+
+#include "/Engine/Private/BasePassPixelShader.usf"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+
+// ============== Constants ==============
+#define PI 3.14159265359
+#define TWO_PI 6.28318530718
+
+// ============== Noise Functions ==============
+
+float3 Hash3(float3 p)
+{
+    p = float3(
+        dot(p, float3(127.1, 311.7, 74.7)),
+        dot(p, float3(269.5, 183.3, 246.1)),
+        dot(p, float3(113.5, 271.9, 124.6))
+    );
+    return -1.0 + 2.0 * frac(sin(p) * 43758.5453123);
+}
+
+float ValueNoise3D(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    
+    return lerp(
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 0)), f - float3(0, 0, 0)),
+                 dot(Hash3(i + float3(1, 0, 0)), f - float3(1, 0, 0)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 0)), f - float3(0, 1, 0)),
+                 dot(Hash3(i + float3(1, 1, 0)), f - float3(1, 1, 0)), f.x), f.y),
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 1)), f - float3(0, 0, 1)),
+                 dot(Hash3(i + float3(1, 0, 1)), f - float3(1, 0, 1)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 1)), f - float3(0, 1, 1)),
+                 dot(Hash3(i + float3(1, 1, 1)), f - float3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+float FBM(float3 p, int octaves, float lacunarity, float gain)
+{
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float sum = 0.0;
+    
+    for (int i = 0; i < octaves; i++)
+    {
+        sum += amplitude * ValueNoise3D(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= gain;
+    }
+    return sum;
+}
+
+// Turbulence for flame-like effects
+float Turbulence(float3 p, int octaves, float lacunarity, float gain)
+{
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float sum = 0.0;
+    
+    for (int i = 0; i < octaves; i++)
+    {
+        sum += amplitude * abs(ValueNoise3D(p * frequency));
+        frequency *= lacunarity;
+        amplitude *= gain;
+    }
+    return sum;
+}
+
+// ============== Chromosphere Functions ==============
+
+// Spicules - jet-like features in chromosphere
+float Spicules(float3 position, float3 sunCenter, float time, float activityLevel)
+{
+    float3 radial = normalize(position - sunCenter);
+    float theta = acos(radial.y);
+    float phi = atan2(radial.z, radial.x);
+    
+    // Spicule distribution
+    float density = 0.0;
+    int numSpicules = int(50.0 + activityLevel * 100.0);
+    
+    for (int i = 0; i < 20; i++) // Limit iterations for performance
+    {
+        float basePhi = TWO_PI * float(i) / 20.0;
+        
+        // Animated spicule position
+        float animPhi = basePhi + sin(time * 0.05 + float(i)) * 0.1;
+        float animTheta = PI * 0.5 + sin(time * 0.03 + float(i) * 1.3) * 0.3;
+        
+        float phiDiff = abs(phi - animPhi);
+        phiDiff = min(phiDiff, TWO_PI - phiDiff);
+        
+        float thetaDiff = abs(theta - animTheta);
+        
+        float dist = sqrt(phiDiff * phiDiff + thetaDiff * thetaDiff);
+        
+        // Spicule shape - tall and thin
+        float spicule = exp(-dist * dist * 100.0);
+        
+        // Height animation
+        float heightPulse = sin(time * 0.2 + float(i) * 0.7) * 0.5 + 0.5;
+        spicule *= heightPulse;
+        
+        density += spicule;
+    }
+    
+    return density * activityLevel;
+}
+
+// Chromospheric network (supergranulation boundaries)
+float ChromosphericNetwork(float3 position, float3 sunCenter, float time)
+{
+    float3 radial = normalize(position - sunCenter);
+    
+    // Network pattern
+    float network = WorleyNoise3D(radial * 8.0, 1.0);
+    
+    // Enhance edges
+    network = pow(network, 0.7);
+    
+    // Add temporal variation
+    float variation = FBM(radial * 20.0 + time * 0.01, 3, 2.0, 0.5);
+    network *= lerp(0.8, 1.2, variation);
+    
+    return network;
+}
+
+// Worley noise helper
+float WorleyNoise3D(float3 p, float scale)
+{
+    p *= scale;
+    float3 i = floor(p);
+    float3 f = frac(p);
+    
+    float minDist = 1.0;
+    float minDist2 = 1.0;
+    
+    for (int x = -1; x <= 1; x++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int z = -1; z <= 1; z++)
+            {
+                float3 neighbor = float3(x, y, z);
+                float3 point = Hash3(i + neighbor) * 0.5 + 0.5;
+                float3 diff = neighbor + point - f;
+                float dist = length(diff);
+                
+                if (dist < minDist)
+                {
+                    minDist2 = minDist;
+                    minDist = dist;
+                }
+                else if (dist < minDist2)
+                {
+                    minDist2 = dist;
+                }
+            }
+        }
+    }
+    
+    return minDist2 - minDist;
+}
+
+// H-alpha emission color
+float3 HAlphaColor(float intensity, float temperature)
+{
+    // H-alpha line at 656.3nm - deep red
+    float3 baseColor = float3(1.0, 0.15, 0.1);
+    
+    // Temperature affects the shade
+    float tempFactor = saturate((temperature - 6000.0) / 20000.0);
+    baseColor = lerp(baseColor, float3(1.0, 0.3, 0.2), tempFactor);
+    
+    return baseColor * intensity;
+}
+
+// ============== Prominence Functions ==============
+
+// Magnetic field line shape
+float3 MagneticFieldLine(float t, float baseLat, float baseLon, float height, float arcSpan, float twist)
+{
+    // Parametric curve for prominence arch
+    float phi = t * PI; // 0 to PI for half arch
+    
+    // Base position
+    float theta = baseLon * PI / 180.0;
+    float lat = baseLat * PI / 180.0;
+    
+    // Arch shape - combination of circular arc and twisted helix
+    float archHeight = sin(phi) * height;
+    float archSpan = cos(phi) * arcSpan * 0.5;
+    
+    // Add twist for helical structure
+    float twistAngle = twist * t * PI;
+    
+    // 3D position
+    float x = cos(theta + archSpan * PI / 180.0 + twistAngle) * (1.0 + archHeight);
+    float y = sin(lat + twistAngle * 0.1) * sin(phi) * 0.2 + archHeight * 0.3;
+    float z = sin(theta + archSpan * PI / 180.0 + twistAngle) * (1.0 + archHeight);
+    
+    return float3(x, y, z);
+}
+
+// Plasma density along prominence
+float ProminenceDensity(float3 position, float3 fieldPoint, float plasmaTemp, float time)
+{
+    float dist = length(position - fieldPoint);
+    
+    // Dense core, diffuse edges
+    float density = exp(-dist * dist * 10.0);
+    
+    // Add turbulence
+    float turb = Turbulence(position * 5.0 + time * 0.1, 4, 2.0, 0.5);
+    density *= lerp(0.7, 1.3, turb);
+    
+    // Temperature affects plasma "thickness"
+    float tempFactor = saturate(plasmaTemp / 20000.0);
+    density *= lerp(0.5, 1.5, tempFactor);
+    
+    return density;
+}
+
+// Quiescent prominence - stable, sheet-like structures
+float QuiescentProminence(float3 position, float3 sunCenter, float baseLat, float baseLon, 
+                          float height, float arcSpan, float time)
+{
+    float3 radial = normalize(position - sunCenter);
+    float dist = length(position - sunCenter);
+    
+    // Check if position is near prominence arch
+    float prominence = 0.0;
+    
+    // Sample along arch
+    for (float t = 0.0; t <= 1.0; t += 0.05)
+    {
+        float3 fieldPoint = MagneticFieldLine(t, baseLat, baseLon, height, arcSpan, 0.0);
+        fieldPoint = fieldPoint * SunRadius + sunCenter; // Scale and offset
+        
+        float density = ProminenceDensity(position, fieldPoint, 10000.0, time);
+        prominence = max(prominence, density);
+    }
+    
+    // Sheet-like structure
+    float sheet = 1.0 - abs(radial.y - sin(baseLat * PI / 180.0));
+    sheet = pow(sheet, 4.0);
+    
+    return prominence * sheet;
+}
+
+// Eruptive prominence - dynamic, unstable structures
+float EruptiveProminence(float3 position, float3 sunCenter, float baseLat, float baseLon,
+                         float height, float velocity, float time, float intensity)
+{
+    float3 radial = normalize(position - sunCenter);
+    
+    // Rising motion
+    float risePhase = frac(time * velocity * 0.001);
+    float currentHeight = height * risePhase;
+    
+    // Eruption trajectory
+    float3 eruptionDir = radial + float3(0, 0.3, 0); // Slight upward bias
+    eruptionDir = normalize(eruptionDir);
+    
+    // Plasma blob structure
+    float blobCenter = currentHeight;
+    float distFromCenter = length(position - sunCenter) / SunRadius - 1.0 - blobCenter;
+    
+    // Multiple blob layers
+    float blob = 0.0;
+    for (int i = 0; i < 3; i++)
+    {
+        float layerOffset = float(i) * 0.1;
+        float layerDensity = exp(-pow(distFromCenter - layerOffset, 2.0) * 20.0);
+        blob += layerDensity;
+    }
+    
+    // Add turbulent detail
+    float turb = Turbulence(radial * 20.0 + time * 0.2, 4, 2.0, 0.5);
+    blob *= lerp(0.6, 1.4, turb);
+    
+    return blob * intensity;
+}
+
+// Active region prominence (loops)
+float ActiveRegionLoop(float3 position, float3 sunCenter, float baseLat, float baseLon,
+                       float height, float time)
+{
+    float3 radial = normalize(position - sunCenter);
+    float theta = acos(radial.y);
+    float phi = atan2(radial.z, radial.x);
+    
+    float baseTheta = (90.0 - baseLat) * PI / 180.0;
+    float basePhi = baseLon * PI / 180.0;
+    
+    // Loop shape
+    float loop = 0.0;
+    
+    for (float t = 0.0; t <= 1.0; t += 0.02)
+    {
+        // Semi-circular loop
+        float loopPhi = basePhi;
+        float loopTheta = baseTheta + (t - 0.5) * PI * 0.3;
+        float loopRadius = 1.0 + height * sin(t * PI);
+        
+        float phiDiff = abs(phi - loopPhi);
+        phiDiff = min(phiDiff, TWO_PI - phiDiff);
+        
+        float thetaDiff = abs(theta - loopTheta);
+        
+        float dist = sqrt(phiDiff * phiDiff + thetaDiff * thetaDiff);
+        float loopContribution = exp(-dist * dist * 50.0) * sin(t * PI);
+        
+        loop += loopContribution;
+    }
+    
+    // Plasma drainage animation
+    float drainage = sin(time * 0.5) * 0.5 + 0.5;
+    loop *= lerp(0.7, 1.0, drainage);
+    
+    return loop;
+}
+
+// ============== Uniforms ==============
+
+uniform float Time;
+uniform float ChromosphereIntensity;
+uniform float ProminenceHeight;
+uniform float ProminenceIntensity;
+uniform float ActivityLevel;
+uniform float3 SunCenter;
+uniform float SunRadius;
+
+// Prominence data (would be structured buffer in production)
+uniform float4 ProminenceData[8]; // x=lat, y=lon, z=height, w=intensity
+uniform int ProminenceCount;
+
+// ============== Main Functions ==============
+
+float3 EvaluateChromosphere(float3 WorldPosition, float3 WorldNormal, float3 ViewDir)
+{
+    float3 localPos = WorldPosition - SunCenter;
+    float distance = length(localPos) / SunRadius;
+    
+    // Chromosphere is a thin layer just above photosphere
+    if (distance < 1.0 || distance > 1.05)
+        return float3(0, 0, 0);
+    
+    float3 radial = normalize(localPos);
+    
+    // Spicules
+    float spicules = Spicules(WorldPosition, SunCenter, Time, ActivityLevel);
+    
+    // Chromospheric network
+    float network = ChromosphericNetwork(WorldPosition, SunCenter, Time);
+    
+    // Combine features
+    float chromosphere = spicules * 2.0 + network * 0.3;
+    
+    // Limb brightening (chromosphere is more visible at limb)
+    float limbFactor = 1.0 - max(0.0, dot(radial, ViewDir));
+    limbFactor = pow(limbFactor, 0.3);
+    chromosphere *= limbFactor;
+    
+    // H-alpha color
+    float3 color = HAlphaColor(chromosphere, 10000.0);
+    
+    return color * ChromosphereIntensity;
+}
+
+float3 EvaluateProminences(float3 WorldPosition)
+{
+    float3 localPos = WorldPosition - SunCenter;
+    float distance = length(localPos) / SunRadius;
+    
+    // Prominences extend from surface up to several solar radii
+    if (distance < 1.0 || distance > 1.0 + ProminenceHeight * 2.0)
+        return float3(0, 0, 0);
+    
+    float3 result = float3(0, 0, 0);
+    
+    for (int i = 0; i < ProminenceCount && i < 8; i++)
+    {
+        float baseLat = ProminenceData[i].x;
+        float baseLon = ProminenceData[i].y;
+        float height = ProminenceData[i].z;
+        float intensity = ProminenceData[i].w;
+        
+        // Determine prominence type based on height
+        if (height < 0.2)
+        {
+            // Quiescent prominence
+            float prom = QuiescentProminence(WorldPosition, SunCenter, baseLat, baseLon, 
+                                             height, 30.0, Time);
+            result += HAlphaColor(prom * intensity, 10000.0);
+        }
+        else if (height < 0.4)
+        {
+            // Active region loop
+            float loop = ActiveRegionLoop(WorldPosition, SunCenter, baseLat, baseLon,
+                                          height, Time);
+            result += HAlphaColor(loop * intensity * 0.8, 15000.0);
+        }
+        else
+        {
+            // Eruptive prominence
+            float eruptive = EruptiveProminence(WorldPosition, SunCenter, baseLat, baseLon,
+                                                height, 50.0, Time, intensity);
+            result += HAlphaColor(eruptive, 20000.0);
+        }
+    }
+    
+    return result * ProminenceIntensity;
+}
+
+// ============== Pixel Shader ==============
+
+void MainPS(
+    in FPixelShaderInput Input,
+    out FPixelShaderOutput Output
+)
+{
+    float3 WorldPosition = Input.WorldPosition;
+    float3 ViewDir = normalize(View.WorldCameraPosition - WorldPosition);
+    float3 WorldNormal = normalize(Input.WorldNormal);
+    
+    float3 Chromosphere = EvaluateChromosphere(WorldPosition, WorldNormal, ViewDir);
+    float3 Prominences = EvaluateProminences(WorldPosition);
+    
+    float3 FinalColor = Chromosphere + Prominences;
+    
+    Output.GBuffer.BaseColor = saturate(FinalColor);
+    Output.GBuffer.Emissive = FinalColor;
+    Output.GBuffer.Metallic = 0.0;
+    Output.GBuffer.Specular = 0.0;
+    Output.GBuffer.Roughness = 1.0;
+    Output.GBuffer.WorldNormal = WorldNormal;
+}

@@ -1,0 +1,78 @@
+// =============================================================================
+// Mat_Prominences.usf — Custom HLSL нода для Material Editor
+// Протуберанцы: плазменные дуги, curl noise, волокна, жизненный цикл
+// =============================================================================
+// Inputs: UV (float2), WorldPos (float3), Normal (float3),
+//         CameraDir (float3), Time (float), Color (float3),
+//         Intensity (float), PlasmaSpeed (float), PlasmaScale (float),
+//         Thickness (float), LifePhase (float), Turbulence (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+
+// Протуберанец как объёмная структура
+// UV.x = вдоль дуги (0→1), UV.y = перпендикулярно (0→1)
+
+float alongArc = UV.x;
+float acrossArc = UV.y;
+
+// Профиль поперечного сечения (гауссиан)
+float centerDist = abs(acrossArc - 0.5) * 2.0;
+float profile = exp(-centerDist * centerDist / (Thickness * Thickness));
+
+// Форма дуги: парабола
+float arcHeight = sin(alongArc * 3.14159);
+arcHeight = pow(arcHeight, 0.7);
+
+// Поток плазмы (анимированный шум вдоль дуги)
+float3 noisePos = float3(
+    alongArc * PlasmaScale,
+    acrossArc * PlasmaScale * 0.5,
+    Time * PlasmaSpeed
+);
+
+// Многослойный шум для волокнистой структуры
+float plasma = 0.0;
+plasma += SimplexNoise3D(noisePos * 1.0) * 0.5;
+plasma += SimplexNoise3D(noisePos * 2.0 + 31.7) * 0.25;
+plasma += SimplexNoise3D(noisePos * 4.0 + 73.1) * 0.125;
+plasma = plasma * 0.5 + 0.5; // [0..1]
+
+// Curl noise для турбулентного потока
+float3 curl = CurlNoise3D(noisePos * 0.5, 0.01);
+float turbulence = length(curl) * Turbulence;
+
+// Волокнистая структура (вдоль магнитного поля)
+float fibers = sin(acrossArc * 30.0 + alongArc * 5.0 + Time * PlasmaSpeed * 10.0);
+fibers = fibers * 0.5 + 0.5;
+fibers = pow(fibers, 3.0);
+
+// Жизненный цикл: появление → стабильность → распад
+float lifeMask = 1.0;
+if (LifePhase < 0.2)
+{
+    lifeMask = smoothstep(0.0, 0.2, LifePhase) * smoothstep(1.0, 0.8, alongArc * (1.0 - LifePhase * 5.0));
+}
+else if (LifePhase > 0.8)
+{
+    float decay = (LifePhase - 0.8) / 0.2;
+    lifeMask = 1.0 - decay;
+    // Распад: фрагментация
+    lifeMask *= step(frac(sin(alongArc * 50.0) * 43758.5), 1.0 - decay);
+}
+
+// Итоговый цвет
+float brightness = profile * arcHeight * (plasma + fibers * 0.3) * (1.0 + turbulence);
+brightness *= lifeMask;
+
+// Горячее ядро vs холодные края
+float3 hotColor = Color * 2.0;
+float3 coolColor = Color * float3(1.0, 0.5, 0.3);
+float3 finalColor = lerp(coolColor, hotColor, profile) * brightness * Intensity;
+
+// Fresnel для мягких краёв
+float fresnel = pow(1.0 - abs(dot(Normal, CameraDir)), 1.5);
+float alpha = brightness * (0.5 + fresnel * 0.5);
+
+EmissiveOut = finalColor;
+OpacityOut = saturate(alpha);

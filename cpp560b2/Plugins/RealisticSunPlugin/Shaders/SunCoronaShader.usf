@@ -1,0 +1,319 @@
+// ============================================
+// Sun Corona Shader - Realistic Solar Corona
+// UE5.6 Native HLSL Implementation
+// ============================================
+
+#include "/Engine/Private/BasePassPixelShader.usf"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+
+// ============== Constants ==============
+#define PI 3.14159265359
+#define TWO_PI 6.28318530718
+
+// ============== Noise Functions ==============
+
+float3 Hash3(float3 p)
+{
+    p = float3(
+        dot(p, float3(127.1, 311.7, 74.7)),
+        dot(p, float3(269.5, 183.3, 246.1)),
+        dot(p, float3(113.5, 271.9, 124.6))
+    );
+    return -1.0 + 2.0 * frac(sin(p) * 43758.5453123);
+}
+
+float ValueNoise3D(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    
+    return lerp(
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 0)), f - float3(0, 0, 0)),
+                 dot(Hash3(i + float3(1, 0, 0)), f - float3(1, 0, 0)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 0)), f - float3(0, 1, 0)),
+                 dot(Hash3(i + float3(1, 1, 0)), f - float3(1, 1, 0)), f.x), f.y),
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 1)), f - float3(0, 0, 1)),
+                 dot(Hash3(i + float3(1, 0, 1)), f - float3(1, 0, 1)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 1)), f - float3(0, 1, 1)),
+                 dot(Hash3(i + float3(1, 1, 1)), f - float3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+float FBM(float3 p, int octaves, float lacunarity, float gain)
+{
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float sum = 0.0;
+    
+    for (int i = 0; i < octaves; i++)
+    {
+        sum += amplitude * ValueNoise3D(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= gain;
+    }
+    return sum;
+}
+
+// Curl noise for plasma flow
+float3 CurlNoise(float3 p)
+{
+    const float e = 0.1;
+    
+    float3 dx = float3(e, 0, 0);
+    float3 dy = float3(0, e, 0);
+    float3 dz = float3(0, 0, e);
+    
+    float x = ValueNoise3D(p + dy) - ValueNoise3D(p - dy) - ValueNoise3D(p + dz) + ValueNoise3D(p - dz);
+    float y = ValueNoise3D(p + dz) - ValueNoise3D(p - dz) - ValueNoise3D(p + dx) + ValueNoise3D(p - dx);
+    float z = ValueNoise3D(p + dx) - ValueNoise3D(p - dx) - ValueNoise3D(p + dy) + ValueNoise3D(p - dy);
+    
+    return normalize(float3(x, y, z)) / (2.0 * e);
+}
+
+// ============== Corona Functions ==============
+
+// K-corona: Thomson scattering of photospheric light by electrons
+// Produces smooth white glow
+float KCorona(float3 viewDir, float3 sunDir, float distance, float time)
+{
+    // Intensity falls off with distance
+    float intensity = 1.0 / (distance * distance + 1.0);
+    
+    // Electron scattering is forward-peaked
+    float scattering = 1.0 + pow(max(0.0, dot(viewDir, sunDir)), 4.0);
+    
+    // Subtle density variations
+    float density = FBM(viewDir * 5.0 + time * 0.01, 4, 2.0, 0.5);
+    density = lerp(0.8, 1.2, density);
+    
+    return intensity * scattering * density;
+}
+
+// F-corona: Scattering by dust particles
+// Produces elongated streaks along the ecliptic
+float FCorona(float3 viewDir, float3 sunDir, float3 upDir, float distance)
+{
+    // Elongated along the "ecliptic" (simplified as XZ plane)
+    float elongation = 1.0 / (abs(viewDir.y) + 0.1);
+    elongation = pow(elongation, 0.3);
+    
+    // Falls off slower than K-corona
+    float intensity = 1.0 / pow(distance + 1.0, 1.5);
+    
+    // Subtle zodiacal dust bands
+    float dustBands = sin(viewDir.y * 20.0) * 0.5 + 0.5;
+    dustBands = lerp(0.9, 1.0, dustBands);
+    
+    return intensity * elongation * dustBands * 0.3;
+}
+
+// E-corona: Emission from hot ions
+// Produces distinct spectral lines (simplified as green/red tints)
+float3 ECorona(float3 viewDir, float3 sunDir, float distance, float time, float temperature)
+{
+    float intensity = 1.0 / (distance * distance + 0.5);
+    
+    // Plasma structures (coronal loops and streamers)
+    float plasma = FBM(viewDir * 10.0 + CurlNoise(viewDir * 3.0 + time * 0.02) * 0.5, 6, 2.0, 0.5);
+    
+    // Temperature-dependent color
+    // Fe XIV green line (530.3nm) at ~2MK
+    // Fe X red line (637.4nm) at ~1MK
+    float3 color;
+    if (temperature > 1500000.0)
+    {
+        color = float3(0.3, 1.0, 0.4); // Green (Fe XIV)
+    }
+    else
+    {
+        color = float3(1.0, 0.4, 0.3); // Red (Fe X)
+    }
+    
+    return color * intensity * plasma * 0.5;
+}
+
+// Coronal streamers - radial structures
+float CoronalStreamers(float3 position, float3 sunCenter, float time, float activityLevel)
+{
+    float3 radial = normalize(position - sunCenter);
+    float3 localPos = position - sunCenter;
+    float distance = length(localPos);
+    
+    // Polar angle
+    float theta = acos(radial.y);
+    float phi = atan2(radial.z, radial.x);
+    
+    // Streamer belt (around equator during solar minimum, more spread during maximum)
+    float streamerBelt = cos(theta - PI * 0.5); // Centered at equator
+    streamerBelt = pow(abs(streamerBelt), 0.5 + (1.0 - activityLevel) * 0.5);
+    
+    // Radial streamers
+    float streamers = 0.0;
+    int numStreamers = int(8.0 + activityLevel * 8.0);
+    
+    for (int i = 0; i < numStreamers; i++)
+    {
+        float streamerAngle = TWO_PI * float(i) / float(numStreamers);
+        float angleDiff = abs(phi - streamerAngle);
+        angleDiff = min(angleDiff, TWO_PI - angleDiff);
+        
+        // Streamer width varies with activity
+        float width = 0.1 + activityLevel * 0.2;
+        float streamer = exp(-angleDiff * angleDiff / (width * width));
+        
+        // Streamer extends radially
+        float radialFade = exp(-distance * 0.5);
+        streamers += streamer * radialFade;
+    }
+    
+    // Add noise for natural variation
+    float noise = FBM(radial * 20.0 + time * 0.01, 4, 2.0, 0.5);
+    streamers *= lerp(0.7, 1.3, noise);
+    
+    return streamers * streamerBelt;
+}
+
+// Coronal holes - dark regions with open magnetic field lines
+float CoronalHoles(float3 position, float3 sunCenter, float time, float activityLevel)
+{
+    float3 radial = normalize(position - sunCenter);
+    
+    // Polar coronal holes (larger during solar minimum)
+    float polarHole = abs(radial.y);
+    float holeSize = 0.7 - activityLevel * 0.4; // Larger holes during minimum
+    polarHole = smoothstep(holeSize - 0.1, holeSize + 0.1, polarHole);
+    
+    // Equatorial coronal holes (during solar maximum)
+    float equatorialHole = 1.0 - abs(radial.y);
+    equatorialHole = smoothstep(0.8, 1.0, equatorialHole) * activityLevel;
+    
+    // Add noise for natural boundaries
+    float boundary = FBM(radial * 15.0 + time * 0.005, 3, 2.0, 0.6);
+    boundary = lerp(0.85, 1.15, boundary);
+    
+    return max(polarHole, equatorialHole) * boundary;
+}
+
+// Plasma loops (small scale structures)
+float PlasmaLoops(float3 position, float3 sunCenter, float time)
+{
+    float3 localPos = position - sunCenter;
+    float distance = length(localPos);
+    float3 radial = normalize(localPos);
+    
+    // Loop structures using sin waves
+    float theta = acos(radial.y);
+    float phi = atan2(radial.z, radial.x);
+    
+    // Multiple loop scales
+    float loops = 0.0;
+    for (int scale = 0; scale < 3; scale++)
+    {
+        float freq = 5.0 * pow(2.0, float(scale));
+        float amplitude = 0.3 / pow(2.0, float(scale));
+        
+        float loop = sin(phi * freq + theta * 2.0 + time * 0.1 * (scale + 1));
+        loop = abs(loop);
+        loop = pow(loop, 2.0);
+        
+        loops += loop * amplitude;
+    }
+    
+    // Fade with distance
+    loops *= exp(-distance * 2.0);
+    
+    return loops;
+}
+
+// ============== Uniforms ==============
+
+uniform float Time;
+uniform float CoronaIntensity;
+uniform float CoronaExtent;
+uniform float CoronaTemperature;
+uniform float ActivityLevel;
+uniform float3 SunCenter;
+uniform float SunRadius;
+
+// ============== Main Function ==============
+
+float3 EvaluateCorona(float3 WorldPosition, float3 ViewDir, float3 SunDir, float3 UpDir)
+{
+    float3 localPos = WorldPosition - SunCenter;
+    float distance = length(localPos) / SunRadius; // Normalized to solar radii
+    
+    // Skip if inside sun or beyond corona extent
+    if (distance < 1.0 || distance > CoronaExtent)
+        return float3(0, 0, 0);
+    
+    float3 radial = normalize(localPos);
+    
+    // Component contributions
+    float kCorona = KCorona(ViewDir, SunDir, distance - 1.0, Time);
+    float fCorona = FCorona(ViewDir, SunDir, UpDir, distance - 1.0);
+    float3 eCorona = ECorona(radial, SunDir, distance - 1.0, Time, CoronaTemperature);
+    
+    // Structural features
+    float streamers = CoronalStreamers(WorldPosition, SunCenter, Time, ActivityLevel);
+    float holes = CoronalHoles(WorldPosition, SunCenter, Time, ActivityLevel);
+    float loops = PlasmaLoops(WorldPosition, SunCenter, Time);
+    
+    // Combine
+    float3 corona = float3(0, 0, 0);
+    
+    // K-corona (white/pearly)
+    corona += float3(1.0, 0.98, 0.95) * kCorona * 1.5;
+    
+    // F-corona (slightly reddish)
+    corona += float3(1.0, 0.9, 0.8) * fCorona;
+    
+    // E-corona (spectral emission)
+    corona += eCorona;
+    
+    // Streamers add brightness
+    corona *= 1.0 + streamers * 0.5;
+    
+    // Coronal holes reduce brightness
+    corona *= 1.0 - holes * 0.7;
+    
+    // Plasma loops
+    corona += float3(1.0, 0.9, 0.7) * loops * 0.2;
+    
+    // Distance-based falloff (overall)
+    float distanceFade = 1.0 / pow(distance, 2.0);
+    corona *= distanceFade;
+    
+    // Edge fade at corona extent
+    float extentFade = smoothstep(CoronaExtent, CoronaExtent * 0.5, distance);
+    corona *= extentFade;
+    
+    // Apply intensity
+    corona *= CoronaIntensity;
+    
+    return corona;
+}
+
+// ============== Pixel Shader ==============
+
+void MainPS(
+    in FPixelShaderInput Input,
+    out FPixelShaderOutput Output
+)
+{
+    float3 WorldPosition = Input.WorldPosition;
+    float3 ViewDir = normalize(View.WorldCameraPosition - WorldPosition);
+    float3 SunDir = normalize(SunCenter - View.WorldCameraPosition);
+    float3 UpDir = float3(0, 1, 0);
+    
+    float3 Corona = EvaluateCorona(WorldPosition, ViewDir, SunDir, UpDir);
+    
+    // Output as emissive
+    Output.GBuffer.BaseColor = saturate(Corona);
+    Output.GBuffer.Emissive = Corona;
+    Output.GBuffer.Metallic = 0.0;
+    Output.GBuffer.Specular = 0.0;
+    Output.GBuffer.Roughness = 1.0;
+    Output.GBuffer.WorldNormal = normalize(Input.WorldNormal);
+}

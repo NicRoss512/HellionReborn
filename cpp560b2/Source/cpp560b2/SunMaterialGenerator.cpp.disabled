@@ -1,0 +1,178 @@
+// SunMaterialGenerator.cpp
+// Реализация генератора материалов для Солнца
+// Загружает предсозданные Material Assets и создаёт Dynamic Material Instances
+
+#include "SunMaterialGenerator.h"
+#include "UObject/ConstructorHelpers.h"
+
+// Пути по умолчанию к Material Assets
+FString USunMaterialGenerator::SunSurfaceMaterialPath = TEXT("/Game/Materials/M_SunSurface");
+FString USunMaterialGenerator::CoronaMaterialPath = TEXT("/Game/Materials/M_Corona");
+FString USunMaterialGenerator::ProminenceMaterialPath = TEXT("/Game/Materials/M_Prominence");
+FString USunMaterialGenerator::FullSunMaterialPath = TEXT("/Game/Materials/M_SunFull");
+
+// ============================================================================
+// Инициализация
+// ============================================================================
+
+void USunMaterialGenerator::InitializeDefaultPaths()
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: InitializeDefaultPaths CALLED"));
+    SunSurfaceMaterialPath = TEXT("/Game/Materials/M_SunSurface");
+    CoronaMaterialPath = TEXT("/Game/Materials/M_Corona");
+    ProminenceMaterialPath = TEXT("/Game/Materials/M_Prominence");
+    FullSunMaterialPath = TEXT("/Game/Materials/M_SunFull");
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Paths set - FullSun=%s"), *FullSunMaterialPath);
+}
+
+// ============================================================================
+// Загрузка Material Asset
+// ============================================================================
+
+UMaterialInterface* USunMaterialGenerator::LoadMaterialAsset(const FString& Path)
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: LoadMaterialAsset CALLED for %s"), *Path);
+    
+    // Кэш загруженных материалов
+    static TMap<FString, UMaterialInterface*> CachedMaterials;
+
+    // Проверяем кэш
+    if (UMaterialInterface** Cached = CachedMaterials.Find(Path))
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Found %s in cache"), *Path);
+        return *Cached;
+    }
+
+    // Загружаем материал
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Loading material %s"), *Path);
+    UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *Path);
+    
+    if (Material)
+    {
+        CachedMaterials.Add(Path, Material);
+        UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: SUCCESS - Loaded material %s"), *Path);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunMaterialGenerator: FAILED to load material %s"), *Path);
+    }
+
+    return Material;
+}
+
+// ============================================================================
+// Создание Dynamic Material Instances
+// ============================================================================
+
+UMaterialInstanceDynamic* USunMaterialGenerator::CreateSunSurfaceMaterial(UObject* InParent)
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: CreateSunSurfaceMaterial CALLED"));
+    UMaterialInterface* BaseMaterial = LoadMaterialAsset(SunSurfaceMaterialPath);
+    
+    if (!BaseMaterial)
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunMaterialGenerator: SunSurface material NOT FOUND at %s"), *SunSurfaceMaterialPath);
+        return nullptr;
+    }
+
+    UMaterialInstanceDynamic* DynMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, InParent);
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: SunSurface DynMaterial created=%p"), DynMaterial);
+    
+    if (DynMaterial)
+    {
+        DynMaterial->SetScalarParameterValue(TEXT("Time"), 0.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationScale"), 50.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationSpeed"), 0.1f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationIntensity"), 0.3f);
+        DynMaterial->SetScalarParameterValue(TEXT("LimbDarkeningPower"), 0.4f);
+        DynMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.95f, 0.8f));
+        DynMaterial->SetVectorParameterValue(TEXT("EdgeColor"), FLinearColor(1.0f, 0.6f, 0.2f));
+    }
+
+    return DynMaterial;
+}
+
+UMaterialInstanceDynamic* USunMaterialGenerator::CreateCoronaMaterial(UObject* InParent)
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: CreateCoronaMaterial CALLED"));
+    UMaterialInterface* BaseMaterial = LoadMaterialAsset(CoronaMaterialPath);
+    
+    if (!BaseMaterial)
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunMaterialGenerator: Corona material NOT FOUND at %s"), *CoronaMaterialPath);
+        return nullptr;
+    }
+
+    UMaterialInstanceDynamic* DynMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, InParent);
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Corona DynMaterial created=%p"), DynMaterial);
+    
+    if (DynMaterial)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Setting Corona params - Intensity=2.0, Falloff=2.0"));
+        DynMaterial->SetScalarParameterValue(TEXT("Time"), 0.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("CoronaIntensity"), 2.0f); //2
+        DynMaterial->SetScalarParameterValue(TEXT("CoronaFalloff"), 2.0f);   //2
+        DynMaterial->SetScalarParameterValue(TEXT("StreamerCount"), 12.0f);
+        DynMaterial->SetVectorParameterValue(TEXT("CoronaColor"), FLinearColor(1.0f, 0.9f, 0.7f));
+    }
+
+    return DynMaterial;
+}
+
+UMaterialInstanceDynamic* USunMaterialGenerator::CreateProminenceMaterial(UObject* InParent)
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: CreateProminenceMaterial CALLED"));
+    UMaterialInterface* BaseMaterial = LoadMaterialAsset(ProminenceMaterialPath);
+    
+    if (!BaseMaterial)
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunMaterialGenerator: Prominence material NOT FOUND at %s"), *ProminenceMaterialPath);
+        return nullptr;
+    }
+
+    UMaterialInstanceDynamic* DynMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, InParent);
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Prominence DynMaterial created=%p"), DynMaterial);
+    
+    if (DynMaterial)
+    {
+        DynMaterial->SetScalarParameterValue(TEXT("Time"), 0.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("ProminenceHeight"), 50000.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("ProminenceIntensity"), 1.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("ProminenceSpeed"), 0.05f);
+        DynMaterial->SetVectorParameterValue(TEXT("ProminenceColor"), FLinearColor(1.0f, 0.4f, 0.1f));
+    }
+
+    return DynMaterial;
+}
+
+UMaterialInstanceDynamic* USunMaterialGenerator::CreateFullSunMaterial(UObject* InParent)
+{
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: CreateFullSunMaterial CALLED"));
+    UMaterialInterface* BaseMaterial = LoadMaterialAsset(FullSunMaterialPath);
+    
+    if (!BaseMaterial)
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunMaterialGenerator: FullSun material NOT FOUND at %s"), *FullSunMaterialPath);
+        return nullptr;
+    }
+
+    UMaterialInstanceDynamic* DynMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, InParent);
+    UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: FullSun DynMaterial created=%p"), DynMaterial);
+    
+    if (DynMaterial)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunMaterialGenerator: Setting FullSun params"));
+        DynMaterial->SetScalarParameterValue(TEXT("Time"), 0.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationScale"), 50.0f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationSpeed"), 0.1f);
+        DynMaterial->SetScalarParameterValue(TEXT("GranulationIntensity"), 0.3f);
+        DynMaterial->SetScalarParameterValue(TEXT("LimbDarkeningPower"), 0.4f);
+        DynMaterial->SetScalarParameterValue(TEXT("SunspotDensity"), 0.5f);
+        DynMaterial->SetScalarParameterValue(TEXT("UmbraIntensity"), 0.2f);
+        DynMaterial->SetScalarParameterValue(TEXT("PenumbraWidth"), 1.5f);
+        DynMaterial->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(1.0f, 0.95f, 0.8f));
+        DynMaterial->SetVectorParameterValue(TEXT("EdgeColor"), FLinearColor(1.0f, 0.6f, 0.2f));
+    }
+
+    return DynMaterial;
+}

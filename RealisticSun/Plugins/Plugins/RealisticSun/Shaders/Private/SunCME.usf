@@ -1,0 +1,70 @@
+// ============================================================
+// RealisticSun — CME (Coronal Mass Ejection) Shader
+// Визуализация коронального выброса массы
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+
+float Time;
+float3 CMEDirection;
+float CMESpeed;
+float CMEAngularWidth;
+float CMEProgress; // 0 = начало, 1 = конец
+float SunRadius;
+
+// ============================================================
+// CME Bubble (расширяющийся пузырь плазмы)
+// ============================================================
+float4 ComputeCME(float3 Direction, float Distance)
+{
+    // Фронт CME расширяется со временем
+    float FrontRadius = CMEProgress * CMESpeed * 0.01; // масштабированная скорость
+    float FrontThickness = 0.1 + CMEProgress * 0.3;
+
+    // Угловое расстояние от направления CME
+    float AngularDist = acos(saturate(dot(Direction, normalize(CMEDirection))));
+    float HalfWidth = radians(CMEAngularWidth * 0.5);
+
+    // Внутри конуса CME?
+    if (AngularDist > HalfWidth)
+        return float4(0, 0, 0, 0);
+
+    float WidthFactor = 1.0 - AngularDist / HalfWidth;
+
+    // Расстояние до фронта
+    float DistToFront = abs(Distance - FrontRadius);
+    float FrontFactor = exp(-DistToFront * DistToFront / (2.0 * FrontThickness * FrontThickness));
+
+    // Shock front (ударная волна — яркий край)
+    float ShockFactor = exp(-DistToFront * DistToFront / (2.0 * 0.02 * 0.02));
+
+    // Внутренняя структура (магнитный флакс-роп)
+    float FluxRope = sin(AngularDist * 20.0 + Distance * 10.0 - Time * 5.0);
+    FluxRope = FluxRope * 0.5 + 0.5;
+
+    // Турбулентность плазмы
+    float3 TurbPos = Direction * Distance * 3.0 + float3(Time * 0.5, 0, 0);
+    float Turb = FBM3D(TurbPos, 3, 2.0, 0.5);
+
+    // Цвет CME
+    float3 CMEColor = float3(0, 0, 0);
+
+    // Ударная волна — белый
+    CMEColor += float3(1.0, 1.0, 1.0) * ShockFactor * 5.0;
+
+    // Тело CME — жёлто-оранжевый
+    float3 BodyColor = float3(1.0, 0.7, 0.3);
+    CMEColor += BodyColor * FrontFactor * WidthFactor * (0.7 + Turb * 0.3);
+
+    // Флакс-роп — голубоватый
+    CMEColor += float3(0.5, 0.7, 1.0) * FluxRope * FrontFactor * 0.3;
+
+    // Затухание — тускнеет со временем
+    float FadeFactor = exp(-CMEProgress * 2.0);
+
+    // Альфа
+    float Alpha = saturate((FrontFactor * WidthFactor + ShockFactor * 0.5) * FadeFactor);
+
+    return float4(CMEColor * FadeFactor * 3.0, Alpha);
+}

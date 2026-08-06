@@ -1,0 +1,423 @@
+// Реализация актора Солнца с процедурными шейдерами
+
+#include "SunActor.h"
+#include "SunMaterialGenerator.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Engine/StaticMesh.h"
+
+// ============================================================================
+// Конструктор
+// ============================================================================
+
+ASunActor::ASunActor()
+{
+    PrimaryActorTick.bCanEverTick = true;
+
+    // Используем MeshComponent из базового класса ACelestialBodyActor
+    
+    // Настраиваем компоненты эффектов
+    CoronaMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoronaMesh"));
+    CoronaMesh->SetupAttachment(MeshComponent); // Аттач к базовому мешу
+
+    ProminenceMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ProminenceMesh"));
+    ProminenceMesh->SetupAttachment(MeshComponent);
+
+    PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
+    PostProcess->SetupAttachment(MeshComponent);
+
+    // Загружаем сферический меш по умолчанию
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    if (SphereMesh.Succeeded())
+    {
+        MeshComponent->SetStaticMesh(SphereMesh.Object);
+        CoronaMesh->SetStaticMesh(SphereMesh.Object);
+        ProminenceMesh->SetStaticMesh(SphereMesh.Object);
+    }
+
+    // Настраиваем масштаб
+    MeshComponent->SetWorldScale3D(FVector(1.0f, 1.0f, 1.0f));
+    CoronaMesh->SetWorldScale3D(FVector(CoronaOuterRadius, CoronaOuterRadius, CoronaOuterRadius));
+    ProminenceMesh->SetWorldScale3D(FVector(1.5f, 1.5f, 1.5f));
+    
+    // Отключаем коллизию для эффектов
+    CoronaMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ProminenceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+// ============================================================================
+// BeginPlay
+// ============================================================================
+
+void ASunActor::BeginPlay()
+{
+    UE_LOG(LogTemp, Log, TEXT(">>> SunActor::BeginPlay CALLED for %s"), *GetName());
+    Super::BeginPlay();
+
+    UE_LOG(LogTemp, Log, TEXT("SunActor::BeginPlay - Calling InitializeMaterials"));
+    // Инициализируем материалы
+    InitializeMaterials();
+
+    // Генерируем начальные пятна и протуберанцы
+    if (bEnableSunspots)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunActor::BeginPlay - Calling GenerateProceduralSunspots"));
+        GenerateProceduralSunspots();
+    }
+
+    if (bEnableProminences)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunActor::BeginPlay - Calling GenerateProceduralProminences"));
+        GenerateProceduralProminences();
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("<<< SunActor::BeginPlay FINISHED"));
+}
+
+// ============================================================================
+// Tick
+// ============================================================================
+
+void ASunActor::Tick(float DeltaTime)
+{
+    Super::Tick(DeltaTime);
+
+    // Обновляем время симуляции
+    SimulationTime += DeltaTime;
+
+    // Вращение Солнца
+    if (RotationPeriod > 0.0f)
+    {
+        float RotationAngle = 360.0f * DeltaTime / RotationPeriod;
+        AddActorLocalRotation(FRotator(0.0f, RotationAngle, 0.0f));
+    }
+
+    // Обновляем пятна
+    if (bEnableSunspots)
+    {
+        UpdateSunspots(DeltaTime);
+    }
+
+    // Обновляем протуберанцы
+    if (bEnableProminences)
+    {
+        UpdateProminences(DeltaTime);
+    }
+
+    // Обновляем параметры материалов
+    UpdateMaterialParameters();
+}
+
+// ============================================================================
+// Инициализация материалов
+// ============================================================================
+
+void ASunActor::InitializeMaterials()
+{
+    UE_LOG(LogTemp, Log, TEXT("### SunActor::InitializeMaterials CALLED"));
+    
+    // Инициализируем пути к материалам
+    USunMaterialGenerator::InitializeDefaultPaths();
+
+    // Материал для поверхности Солнца (грануляция + пятна)
+    UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - Creating FullSun material"));
+    SunMaterial = USunMaterialGenerator::CreateFullSunMaterial(this);
+    if (SunMaterial)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - SunMaterial SUCCESS, applying to MeshComponent"));
+        MeshComponent->SetMaterial(0, SunMaterial);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunActor::InitializeMaterials - SunMaterial is NULL!"));
+    }
+
+    // Материал для короны
+    UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - Creating Corona material"));
+    CoronaMaterialInstance = USunMaterialGenerator::CreateCoronaMaterial(this);
+    if (CoronaMaterialInstance)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - CoronaMaterial SUCCESS, applying to CoronaMesh"));
+        CoronaMesh->SetMaterial(0, CoronaMaterialInstance);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunActor::InitializeMaterials - CoronaMaterialInstance is NULL!"));
+    }
+
+    // Материал для протуберанцев
+    UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - Creating Prominence material"));
+    ProminenceMaterialInstance = USunMaterialGenerator::CreateProminenceMaterial(this);
+    if (ProminenceMaterialInstance)
+    {
+        UE_LOG(LogTemp, Log, TEXT("SunActor::InitializeMaterials - ProminenceMaterial SUCCESS, applying to ProminenceMesh"));
+        ProminenceMesh->SetMaterial(0, ProminenceMaterialInstance);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Error, TEXT("SunActor::InitializeMaterials - ProminenceMaterialInstance is NULL!"));
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("### SunActor::InitializeMaterials FINISHED"));
+}
+
+// ============================================================================
+// Обновление параметров материалов
+// ============================================================================
+
+void ASunActor::UpdateMaterialParameters()
+{
+    // Логируем только каждые 5 секунд, чтобы не спамить
+    static float LastLogTime = -5.0f;
+    if (SimulationTime - LastLogTime > 5.0f)
+    {
+        UE_LOG(LogTemp, Log, TEXT("### SunActor::UpdateMaterialParameters - Time=%.1f"), SimulationTime);
+        UE_LOG(LogTemp, Log, TEXT("SunMaterial=%p, CoronaMaterialInstance=%p, ProminenceMaterialInstance=%p"), 
+            SunMaterial, CoronaMaterialInstance, ProminenceMaterialInstance);
+        UE_LOG(LogTemp, Log, TEXT("CoronaIntensity=%.2f, CoronaFalloff=%.2f"), CoronaIntensity, CoronaFalloff);
+        LastLogTime = SimulationTime;
+    }
+
+    if (SunMaterial)
+    {
+        // Параметры грануляции
+        SunMaterial->SetScalarParameterValue(TEXT("Time"), SimulationTime);
+        SunMaterial->SetScalarParameterValue(TEXT("GranulationScale"), GranulationScale);
+        SunMaterial->SetScalarParameterValue(TEXT("GranulationSpeed"), GranulationSpeed);
+        SunMaterial->SetScalarParameterValue(TEXT("GranulationIntensity"), GranulationIntensity);
+        SunMaterial->SetScalarParameterValue(TEXT("LimbDarkeningPower"), LimbDarkeningPower);
+        
+        // Цвета
+        SunMaterial->SetVectorParameterValue(TEXT("CoreColor"), CoreColor);
+        SunMaterial->SetVectorParameterValue(TEXT("EdgeColor"), EdgeColor);
+        
+        // Параметры пятен
+        SunMaterial->SetScalarParameterValue(TEXT("SunspotDensity"), SunspotDensity);
+        SunMaterial->SetScalarParameterValue(TEXT("UmbraIntensity"), UmbraIntensity);
+        SunMaterial->SetScalarParameterValue(TEXT("PenumbraWidth"), PenumbraWidth);
+    }
+
+    if (CoronaMaterialInstance)
+    {
+        // Параметры короны
+        CoronaMaterialInstance->SetScalarParameterValue(TEXT("Time"), SimulationTime);
+        CoronaMaterialInstance->SetScalarParameterValue(TEXT("CoronaIntensity"), CoronaIntensity);
+        CoronaMaterialInstance->SetScalarParameterValue(TEXT("CoronaFalloff"), CoronaFalloff);
+        CoronaMaterialInstance->SetScalarParameterValue(TEXT("StreamerCount"), StreamerCount);
+        CoronaMaterialInstance->SetVectorParameterValue(TEXT("CoronaColor"), CoronaColor);
+    }
+
+    if (ProminenceMaterialInstance)
+    {
+        // Параметры протуберанцев
+        ProminenceMaterialInstance->SetScalarParameterValue(TEXT("Time"), SimulationTime);
+        ProminenceMaterialInstance->SetScalarParameterValue(TEXT("ProminenceHeight"), ProminenceHeight);
+        ProminenceMaterialInstance->SetScalarParameterValue(TEXT("ProminenceIntensity"), ProminenceIntensity);
+        ProminenceMaterialInstance->SetScalarParameterValue(TEXT("ProminenceSpeed"), ProminenceSpeed);
+        ProminenceMaterialInstance->SetVectorParameterValue(TEXT("ProminenceColor"), ProminenceColor);
+    }
+}
+
+// ============================================================================
+// Управление солнечными пятнами
+// ============================================================================
+
+void ASunActor::AddSunspot(const FVector& Position, float UmbraRadius, float PenumbraRadius)
+{
+    FSunspotData NewSunspot;
+    NewSunspot.Position = Position.GetSafeNormal(); // Нормализуем
+    NewSunspot.UmbraRadius = UmbraRadius;
+    NewSunspot.PenumbraRadius = PenumbraRadius;
+    NewSunspot.Intensity = UmbraIntensity;
+    NewSunspot.Lifetime = 86400.0f * FMath::RandRange(1.0f, 30.0f); // 1-30 дней
+    NewSunspot.Age = 0.0f;
+
+    Sunspots.Add(NewSunspot);
+
+    // Уведомляем о появлении пятна
+    OnSunspotAppeared.Broadcast();
+}
+
+void ASunActor::RemoveSunspot(int32 Index)
+{
+    if (Sunspots.IsValidIndex(Index))
+    {
+        Sunspots.RemoveAt(Index);
+        OnSunspotDisappeared.Broadcast();
+    }
+}
+
+void ASunActor::ClearSunspots()
+{
+    Sunspots.Empty();
+}
+
+void ASunActor::UpdateSunspots(float DeltaTime)
+{
+    // Обновляем возраст пятен
+    for (int32 i = Sunspots.Num() - 1; i >= 0; i--)
+    {
+        Sunspots[i].Age += DeltaTime;
+
+        // Удаляем старые пятна
+        if (Sunspots[i].Age >= Sunspots[i].Lifetime)
+        {
+            Sunspots.RemoveAt(i);
+            OnSunspotDisappeared.Broadcast();
+        }
+    }
+
+    // С вероятностью генерируем новые пятна
+    if (FMath::FRand() < 0.001f * DeltaTime) // ~0.1% в секунду
+    {
+        // Случайная позиция на сфере
+        float Theta = FMath::FRand() * 2.0f * PI;
+        float Phi = FMath::Acos(2.0f * FMath::FRand() - 1.0f);
+        
+        FVector Position;
+        Position.X = FMath::Sin(Phi) * FMath::Cos(Theta);
+        Position.Y = FMath::Sin(Phi) * FMath::Sin(Theta);
+        Position.Z = FMath::Cos(Phi);
+
+        float UmbraR = FMath::FRandRange(0.01f, 0.05f);
+        float PenumbraR = UmbraR * FMath::FRandRange(1.5f, 2.5f);
+
+        AddSunspot(Position, UmbraR, PenumbraR);
+    }
+}
+
+void ASunActor::GenerateProceduralSunspots()
+{
+    // Генерируем начальные пятна
+    int32 NumSunspots = FMath::RandRange(3, 10);
+    
+    for (int32 i = 0; i < NumSunspots; i++)
+    {
+        // Случайная позиция на сфере
+        float Theta = FMath::FRand() * 2.0f * PI;
+        float Phi = FMath::Acos(2.0f * FMath::FRand() - 1.0f);
+        
+        FVector Position;
+        Position.X = FMath::Sin(Phi) * FMath::Cos(Theta);
+        Position.Y = FMath::Sin(Phi) * FMath::Sin(Theta);
+        Position.Z = FMath::Cos(Phi);
+
+        float UmbraR = FMath::FRandRange(0.01f, 0.05f);
+        float PenumbraR = UmbraR * FMath::FRandRange(1.5f, 2.5f);
+
+        AddSunspot(Position, UmbraR, PenumbraR);
+    }
+}
+
+// ============================================================================
+// Управление протуберанцами
+// ============================================================================
+
+void ASunActor::AddProminence(const FVector& Origin, const FVector& Direction, float Height)
+{
+    FProminenceData NewProminence;
+    NewProminence.Origin = Origin.GetSafeNormal();
+    NewProminence.Direction = Direction.GetSafeNormal();
+    NewProminence.Height = Height;
+    NewProminence.Width = Height * FMath::FRandRange(1.0f, 3.0f);
+    NewProminence.Intensity = ProminenceIntensity;
+    NewProminence.Speed = ProminenceSpeed;
+    NewProminence.Color = ProminenceColor;
+
+    Prominences.Add(NewProminence);
+}
+
+void ASunActor::RemoveProminence(int32 Index)
+{
+    if (Prominences.IsValidIndex(Index))
+    {
+        Prominences.RemoveAt(Index);
+    }
+}
+
+void ASunActor::ClearProminences()
+{
+    Prominences.Empty();
+}
+
+void ASunActor::UpdateProminences(float DeltaTime)
+{
+    // Анимируем протуберанцы
+    for (auto& Prominence : Prominences)
+    {
+        // Небольшие колебания высоты
+        Prominence.Height += FMath::Sin(SimulationTime * Prominence.Speed) * DeltaTime * 100.0f;
+        Prominence.Height = FMath::Clamp(Prominence.Height, 10000.0f, 200000.0f);
+    }
+
+    // С вероятностью генерируем новые протуберанцы
+    if (FMath::FRand() < 0.0005f * DeltaTime) // ~0.05% в секунду
+    {
+        // Случайная позиция на сфере
+        float Theta = FMath::FRand() * 2.0f * PI;
+        float Phi = FMath::Acos(2.0f * FMath::FRand() - 1.0f);
+        
+        FVector Origin;
+        Origin.X = FMath::Sin(Phi) * FMath::Cos(Theta);
+        Origin.Y = FMath::Sin(Phi) * FMath::Sin(Theta);
+        Origin.Z = FMath::Cos(Phi);
+
+        // Случайное направление (касательное к поверхности)
+        FVector Direction = FVector::CrossProduct(Origin, FVector::UpVector).GetSafeNormal();
+        if (FMath::FRand() > 0.5f)
+        {
+            Direction = -Direction;
+        }
+
+        float Height = FMath::FRandRange(30000.0f, 100000.0f);
+
+        AddProminence(Origin, Direction, Height);
+    }
+}
+
+void ASunActor::GenerateProceduralProminences()
+{
+    // Генерируем начальные протуберанцы
+    int32 NumProminences = FMath::RandRange(2, 5);
+    
+    for (int32 i = 0; i < NumProminences; i++)
+    {
+        // Случайная позиция на сфере
+        float Theta = FMath::FRand() * 2.0f * PI;
+        float Phi = FMath::Acos(2.0f * FMath::FRand() - 1.0f);
+        
+        FVector Origin;
+        Origin.X = FMath::Sin(Phi) * FMath::Cos(Theta);
+        Origin.Y = FMath::Sin(Phi) * FMath::Sin(Theta);
+        Origin.Z = FMath::Cos(Phi);
+
+        // Касательное направление
+        FVector Direction = FVector::CrossProduct(Origin, FVector::UpVector).GetSafeNormal();
+
+        float Height = FMath::FRandRange(30000.0f, 100000.0f);
+
+        AddProminence(Origin, Direction, Height);
+    }
+}
+
+// ============================================================================
+// Солнечные вспышки
+// ============================================================================
+
+void ASunActor::TriggerSolarFlare(float Intensity, const FVector& Direction)
+{
+    // Увеличиваем интенсивность короны временно
+    float OriginalIntensity = CoronaIntensity;
+    CoronaIntensity = FMath::Min(CoronaIntensity + Intensity * 10.0f, 10.0f);
+
+    // Восстанавливаем через некоторое время
+    FTimerHandle FlareTimerHandle;
+    GetWorldTimerManager().SetTimer(FlareTimerHandle, [this, OriginalIntensity]()
+    {
+        CoronaIntensity = OriginalIntensity;
+        UpdateMaterialParameters();
+    }, 5.0f, false);
+
+    // Уведомляем о вспышке
+    OnSolarFlare.Broadcast();
+}

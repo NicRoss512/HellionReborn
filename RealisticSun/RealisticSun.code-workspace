@@ -1,0 +1,911 @@
+{
+	"folders": [
+		{
+			"name": "RealisticSun",
+			"path": "."
+		},
+		{
+			"name": "UE5",
+			"path": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+		}
+	],
+	"settings": {
+		"typescript.tsc.autoDetect": "off",
+		"npm.autoDetect": "off",
+		"terminal.integrated.env.linux": {
+			"PATH": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64:${env:PATH}",
+			"DOTNET_ROOT": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64",
+			"DOTNET_HOST_PATH": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64/dotnet",
+			"DOTNET_MULTILEVEL_LOOKUP": "0",
+			"DOTNET_ROLL_FORWARD": "LatestMajor"
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"ms-vscode.cpptools",
+			"ms-dotnettools.csharp"
+		]
+	},
+	"tasks": {
+		"version": "2.0.0",
+		"tasks": [
+			{
+				"label": "RealisticSun Linux Debug Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Debug Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun Linux Debug Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Debug Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux DebugGame Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux DebugGame Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun Linux DebugGame Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux DebugGame Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Development Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Development Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun Linux Development Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Development Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Test Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Test Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun Linux Test Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Test Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Shipping Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Shipping Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun Linux Shipping Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun Linux Shipping Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"Linux",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Debug Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Debug Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun LinuxArm64 Debug Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Debug Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 DebugGame Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 DebugGame Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun LinuxArm64 DebugGame Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 DebugGame Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Development Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Development Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun LinuxArm64 Development Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Development Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Test Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Test Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun LinuxArm64 Test Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Test Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Test",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Shipping Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Shipping Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSun LinuxArm64 Shipping Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSun LinuxArm64 Shipping Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSun",
+					"LinuxArm64",
+					"Shipping",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Debug Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Debug Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSunEditor Linux Debug Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Debug Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Debug",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux DebugGame Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux DebugGame Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSunEditor Linux DebugGame Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux DebugGame Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"DebugGame",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Development Build",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Development Rebuild",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex"
+				],
+				"problemMatcher": "$msCompile",
+				"dependsOn": [
+					"RealisticSunEditor Linux Development Clean"
+				],
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"label": "RealisticSunEditor Linux Development Clean",
+				"group": "build",
+				"command": "Engine/Build/BatchFiles/Linux/Build.sh",
+				"args": [
+					"RealisticSunEditor",
+					"Linux",
+					"Development",
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-waitmutex",
+					"-clean"
+				],
+				"problemMatcher": "$msCompile",
+				"type": "shell",
+				"options": {
+					"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			}
+		]
+	},
+	"launch": {
+		"version": "0.2.0",
+		"configurations": [
+			{
+				"name": "Launch RealisticSun (Debug)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/project/RealisticSun/Binaries/Linux/UnrealGame-Linux-Debug",
+				"preLaunchTask": "RealisticSun Linux Debug Build",
+				"args": [
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSun (DebugGame)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/project/RealisticSun/Binaries/Linux/UnrealGame-Linux-DebugGame",
+				"preLaunchTask": "RealisticSun Linux DebugGame Build",
+				"args": [
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSun (Development)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/project/RealisticSun/Binaries/Linux/UnrealGame",
+				"preLaunchTask": "RealisticSun Linux Development Build",
+				"args": [
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSun (Test)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/project/RealisticSun/Binaries/Linux/UnrealGame-Linux-Test",
+				"preLaunchTask": "RealisticSun Linux Test Build",
+				"args": [
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSun (Shipping)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/project/RealisticSun/Binaries/Linux/UnrealGame-Linux-Shipping",
+				"preLaunchTask": "RealisticSun Linux Shipping Build",
+				"args": [
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSunEditor (Debug)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/Linux/UnrealEditor-Linux-Debug",
+				"preLaunchTask": "RealisticSunEditor Linux Debug Build",
+				"args": [
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject"
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSunEditor (DebugGame)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/Linux/UnrealEditor-Linux-DebugGame",
+				"preLaunchTask": "RealisticSunEditor Linux DebugGame Build",
+				"args": [
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject"
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Launch RealisticSunEditor (Development)",
+				"request": "launch",
+				"program": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/Linux/UnrealEditor",
+				"preLaunchTask": "RealisticSunEditor Linux Development Build",
+				"args": [
+					"/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject"
+				],
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0",
+				"type": "cppdbg",
+				"visualizerFile": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Extras/VisualStudioDebugging/Unreal.natvis",
+				"showDisplayString": true,
+				"sourceFileMap": {
+					"/UEVFS/RealisticSun": "/home/ross/mnt/2t/unrealengine/project/RealisticSun",
+					"/UEVFS/Root": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+				}
+			},
+			{
+				"name": "Generate Project Files",
+				"type": "coreclr",
+				"request": "launch",
+				"preLaunchTask": "UnrealBuildTool Linux Development Build",
+				"program": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Build/BatchFiles/RunUBT.bat",
+				"args": [
+					"-projectfiles",
+					"-vscode",
+					"-project=/home/ross/mnt/2t/unrealengine/project/RealisticSun/RealisticSun.uproject",
+					"-game",
+					"-engine",
+					"-dotnet"
+				],
+				"env": {
+					"PATH": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64:${env:PATH}",
+					"DOTNET_ROOT": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64",
+					"DOTNET_HOST_PATH": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0/Engine/Binaries/ThirdParty/DotNet/8.0.300/linux-x64/dotnet",
+					"DOTNET_MULTILEVEL_LOOKUP": "0",
+					"DOTNET_ROLL_FORWARD": "LatestMajor"
+				},
+				"console": "internalConsole",
+				"internalConsoleOptions": "openOnSessionStart",
+				"stopAtEntry": false,
+				"cwd": "/home/ross/mnt/2t/unrealengine/Linux_Unreal_Engine_5.6.0"
+			}
+		]
+	}
+}

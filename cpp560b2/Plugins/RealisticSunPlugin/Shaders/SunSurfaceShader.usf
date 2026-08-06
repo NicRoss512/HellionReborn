@@ -1,0 +1,453 @@
+// ============================================
+// Sun Surface Shader - Realistic Solar Rendering
+// UE5.6 Native HLSL Implementation
+// ============================================
+
+#include "/Engine/Private/BasePassPixelShader.usf"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "/Engine/Private/SceneTexturesCommon.ush"
+
+// ============== Constants ==============
+#define PI 3.14159265359
+#define TWO_PI 6.28318530718
+#define GOLDEN_RATIO 1.61803398875
+
+// ============== Noise Functions ==============
+
+// Hash function for procedural noise
+float3 Hash3(float3 p)
+{
+    p = float3(
+        dot(p, float3(127.1, 311.7, 74.7)),
+        dot(p, float3(269.5, 183.3, 246.1)),
+        dot(p, float3(113.5, 271.9, 124.6))
+    );
+    return -1.0 + 2.0 * frac(sin(p) * 43758.5453123);
+}
+
+// Value noise 3D
+float ValueNoise3D(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    
+    // Quintic interpolation
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    
+    return lerp(
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 0)), f - float3(0, 0, 0)),
+                 dot(Hash3(i + float3(1, 0, 0)), f - float3(1, 0, 0)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 0)), f - float3(0, 1, 0)),
+                 dot(Hash3(i + float3(1, 1, 0)), f - float3(1, 1, 0)), f.x), f.y),
+        lerp(
+            lerp(dot(Hash3(i + float3(0, 0, 1)), f - float3(0, 0, 1)),
+                 dot(Hash3(i + float3(1, 0, 1)), f - float3(1, 0, 1)), f.x),
+            lerp(dot(Hash3(i + float3(0, 1, 1)), f - float3(0, 1, 1)),
+                 dot(Hash3(i + float3(1, 1, 1)), f - float3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// Fractal Brownian Motion
+float FBM(float3 p, int octaves, float lacunarity, float gain)
+{
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float sum = 0.0;
+    
+    for (int i = 0; i < octaves; i++)
+    {
+        sum += amplitude * ValueNoise3D(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= gain;
+    }
+    
+    return sum;
+}
+
+// Worley noise for cell-like structures (granulation)
+float WorleyNoise3D(float3 p, float scale)
+{
+    p *= scale;
+    float3 i = floor(p);
+    float3 f = frac(p);
+    
+    float minDist = 1.0;
+    float minDist2 = 1.0;
+    
+    // Check neighboring cells
+    for (int x = -1; x <= 1; x++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int z = -1; z <= 1; z++)
+            {
+                float3 neighbor = float3(x, y, z);
+                float3 point = Hash3(i + neighbor) * 0.5 + 0.5;
+                float3 diff = neighbor + point - f;
+                float dist = length(diff);
+                
+                if (dist < minDist)
+                {
+                    minDist2 = minDist;
+                    minDist = dist;
+                }
+                else if (dist < minDist2)
+                {
+                    minDist2 = dist;
+                }
+            }
+        }
+    }
+    
+    return minDist2 - minDist;
+}
+
+// Voronoi edges for granulation boundaries
+float VoronoiEdge(float3 p, float scale)
+{
+    p *= scale;
+    float3 i = floor(p);
+    float3 f = frac(p);
+    
+    float minDist = 1.0;
+    
+    for (int x = -1; x <= 1; x++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int z = -1; z <= 1; z++)
+            {
+                float3 neighbor = float3(x, y, z);
+                float3 point = Hash3(i + neighbor) * 0.5 + 0.5;
+                float3 diff = neighbor + point - f;
+                float dist = length(diff);
+                minDist = min(minDist, dist);
+            }
+        }
+    }
+    
+    return minDist;
+}
+
+// ============== Solar Surface Functions ==============
+
+// Granulation pattern - convection cells
+float Granulation(float3 position, float time, float scale)
+{
+    // Base granulation using Worley noise
+    float cellDist = WorleyNoise3D(position, scale * 30.0);
+    
+    // Add temporal evolution - cells rise and fall
+    float evolution = sin(time * 0.1 + FBM(position * 5.0, 4, 2.0, 0.5) * TWO_PI) * 0.5 + 0.5;
+    
+    // Edge enhancement
+    float edges = 1.0 - VoronoiEdge(position, scale * 30.0);
+    edges = pow(edges, 0.5);
+    
+    // Combine
+    float granulation = cellDist * 0.6 + edges * 0.4;
+    granulation = granulation * 0.8 + evolution * 0.2;
+    
+    // Multi-scale granulation (mesogranulation ~5000km, supergranulation ~30000km)
+    float mesoGranulation = WorleyNoise3D(position, scale * 6.0) * 0.3;
+    float superGranulation = WorleyNoise3D(position, scale * 1.0) * 0.2;
+    
+    return granulation + mesoGranulation + superGranulation;
+}
+
+// Sunspot umbral intensity
+float SunspotUmbra(float2 uv, float2 spotCenter, float spotRadius, float twistAngle, float time)
+{
+    float2 toCenter = uv - spotCenter;
+    float dist = length(toCenter);
+    
+    if (dist > spotRadius)
+        return 1.0;
+    
+    // Normalize distance
+    float normalizedDist = dist / spotRadius;
+    
+    // Twisted magnetic field effect
+    float angle = atan2(toCenter.y, toCenter.x);
+    float twist = twistAngle * (1.0 - normalizedDist) * 0.1;
+    float twistedDist = dist * (1.0 + 0.2 * sin(angle + twist + time * 0.05));
+    
+    // Umbral darkening (core is darkest)
+    float umbraRadius = spotRadius * 0.4;
+    float umbra = smoothstep(umbraRadius * 0.5, umbraRadius, twistedDist);
+    
+    return umbra;
+}
+
+// Sunspot penumbra with radial fibrils
+float SunspotPenumbra(float2 uv, float2 spotCenter, float spotRadius, float twistAngle, float time)
+{
+    float2 toCenter = uv - spotCenter;
+    float dist = length(toCenter);
+    
+    if (dist > spotRadius)
+        return 1.0;
+    
+    float normalizedDist = dist / spotRadius;
+    
+    // Penumbra region (between 0.4 and 1.0 of radius)
+    if (normalizedDist < 0.4)
+        return 0.0;
+    
+    float penumbraRadius = spotRadius;
+    float innerRadius = spotRadius * 0.4;
+    
+    // Radial fibril pattern
+    float angle = atan2(toCenter.y, toCenter.x);
+    float radialPattern = sin(angle * 20.0 + twistAngle + time * 0.02);
+    radialPattern = radialPattern * 0.5 + 0.5;
+    
+    // Twist effect intensifies towards umbra
+    float twistIntensity = 1.0 - (normalizedDist - 0.4) / 0.6;
+    radialPattern += twistAngle * twistIntensity * 0.01;
+    
+    // Penumbra brightness gradient
+    float penumbra = smoothstep(innerRadius, penumbraRadius, dist);
+    penumbra = lerp(0.3, 0.8, penumbra);
+    
+    // Add fibril modulation
+    penumbra *= 0.9 + 0.1 * radialPattern;
+    
+    return penumbra;
+}
+
+// Complete sunspot function
+float SunspotIntensity(float2 uv, float2 spotCenter, float spotRadius, float twistAngle, float umbraIntensity, float time)
+{
+    float umbra = SunspotUmbra(uv, spotCenter, spotRadius, twistAngle, time);
+    float penumbra = SunspotPenumbra(uv, spotCenter, spotRadius, twistAngle, time);
+    
+    // Combine umbra and penumbra
+    float spot = lerp(umbraIntensity, 1.0, lerp(umbra * 0.3, penumbra, smoothstep(0.35, 0.45, length(uv - spotCenter) / spotRadius)));
+    
+    return spot;
+}
+
+// Faculae (bright regions around sunspots, more visible near limb)
+float Faculae(float3 position, float3 normal, float3 viewDir, float time, float activityLevel)
+{
+    // Faculae are more visible near the limb (edge of sun)
+    float limbFactor = 1.0 - max(0.0, dot(normal, viewDir));
+    limbFactor = pow(limbFactor, 2.0);
+    
+    // Bright point pattern
+    float brightPoints = WorleyNoise3D(position * 50.0 + time * 0.01, 1.0);
+    brightPoints = pow(brightPoints, 3.0);
+    
+    // Network pattern (magnetic network)
+    float network = FBM(position * 10.0 + float3(time * 0.005, 0, 0), 4, 2.0, 0.5);
+    network = smoothstep(0.3, 0.7, network);
+    
+    return brightPoints * limbFactor * activityLevel + network * 0.1 * activityLevel;
+}
+
+// ============== Temperature to Color ==============
+
+// Planck's law approximation for blackbody radiation
+float3 PlanckToRGB(float temperature)
+{
+    // Approximate RGB for given temperature
+    float temp = temperature / 100.0;
+    float3 color;
+    
+    // Red channel
+    if (temp <= 66.0)
+    {
+        color.r = 1.0;
+    }
+    else
+    {
+        color.r = pow(temp - 60.0, -0.1332047592) * 329.698727446;
+        color.r = saturate(color.r / 255.0);
+    }
+    
+    // Green channel
+    if (temp <= 66.0)
+    {
+        color.g = log(temp) * 99.47095288 - 161.1195681661;
+        color.g = saturate(color.g / 255.0);
+    }
+    else
+    {
+        color.g = pow(temp - 60.0, -0.0755148492) * 288.1221695283;
+        color.g = saturate(color.g / 255.0);
+    }
+    
+    // Blue channel
+    if (temp >= 66.0)
+    {
+        color.b = 1.0;
+    }
+    else if (temp <= 19.0)
+    {
+        color.b = 0.0;
+    }
+    else
+    {
+        color.b = log(temp - 10.0) * 138.5177312231 - 305.0447927307;
+        color.b = saturate(color.b / 255.0);
+    }
+    
+    return color;
+}
+
+// ============== Main Surface Shader ==============
+
+// Uniforms set from C++
+uniform float Time;
+uniform float GranulationScale;
+uniform float GranulationContrast;
+uniform float SurfaceTemperature;
+uniform float ActivityLevel;
+uniform float FlareIntensity;
+uniform float FlareLatitude;
+uniform float FlareLongitude;
+
+// Sunspot data (would typically be passed via structured buffer)
+uniform float4 SunspotData[16]; // x=lat, y=lon, z=size, w=twist
+uniform int SunspotCount;
+
+// Material outputs
+struct FSurfaceOutput
+{
+    float3 BaseColor;
+    float Metallic;
+    float Specular;
+    float Roughness;
+    float Emissive;
+    float3 Normal;
+    float3 WorldPosition;
+};
+
+// Convert spherical to Cartesian for surface position
+float3 SphericalToCartesian(float lat, float lon, float radius)
+{
+    float theta = lon * PI / 180.0;
+    float phi = (90.0 - lat) * PI / 180.0;
+    
+    return float3(
+        radius * sin(phi) * cos(theta),
+        radius * sin(phi) * sin(theta),
+        radius * cos(phi)
+    );
+}
+
+// Main surface evaluation
+FSurfaceOutput EvaluateSunSurface(float3 WorldPosition, float3 WorldNormal, float3 ViewDir, float2 UV)
+{
+    FSurfaceOutput Output;
+    
+    // Normalize position for noise coordinates
+    float3 normPos = normalize(WorldPosition);
+    float3 noiseCoord = normPos * 100.0;
+    
+    // Base granulation
+    float granulation = Granulation(noiseCoord, Time, GranulationScale);
+    granulation = lerp(1.0 - GranulationContrast * 0.5, 1.0 + GranulationContrast * 0.5, granulation);
+    
+    // Calculate latitude/longitude for sunspot mapping
+    float lat = asin(normPos.y) * 180.0 / PI;
+    float lon = atan2(normPos.z, normPos.x) * 180.0 / PI;
+    
+    // Apply sunspots
+    float spotMultiplier = 1.0;
+    for (int i = 0; i < SunspotCount && i < 16; i++)
+    {
+        float spotLat = SunspotData[i].x;
+        float spotLon = SunspotData[i].y;
+        float spotSize = SunspotData[i].z;
+        float spotTwist = SunspotData[i].w;
+        
+        // Calculate angular distance
+        float latDiff = lat - spotLat;
+        float lonDiff = lon - spotLon;
+        
+        // Handle longitude wrap
+        if (lonDiff > 180.0) lonDiff -= 360.0;
+        if (lonDiff < -180.0) lonDiff += 360.0;
+        
+        float angularDist = sqrt(latDiff * latDiff + lonDiff * lonDiff);
+        
+        if (angularDist < spotSize * 3.0)
+        {
+            float2 spotUV = float2(angularDist / (spotSize * 3.0), 0.5);
+            float2 spotCenter = float2(0.0, 0.5);
+            
+            float spot = SunspotIntensity(spotUV, spotCenter, 1.0, spotTwist, 0.2, Time);
+            spotMultiplier = min(spotMultiplier, spot);
+        }
+    }
+    
+    // Faculae near limb
+    float faculae = Faculae(noiseCoord, WorldNormal, ViewDir, Time, ActivityLevel);
+    
+    // Solar flare effect
+    float flareEffect = 0.0;
+    if (FlareIntensity > 0.0)
+    {
+        float flareLatDiff = lat - FlareLatitude;
+        float flareLonDiff = lon - FlareLongitude;
+        if (flareLonDiff > 180.0) flareLonDiff -= 360.0;
+        if (flareLonDiff < -180.0) flareLonDiff += 360.0;
+        
+        float flareDist = sqrt(flareLatDiff * flareLatDiff + flareLonDiff * flareLonDiff);
+        flareEffect = FlareIntensity * exp(-flareDist * flareDist * 0.01);
+    }
+    
+    // Base color from temperature
+    float3 baseColor = PlanckToRGB(SurfaceTemperature);
+    
+    // Apply granulation and spots
+    baseColor *= granulation * spotMultiplier;
+    
+    // Add faculae
+    baseColor += float3(1.0, 0.9, 0.7) * faculae * 0.3;
+    
+    // Add flare brightening
+    baseColor += float3(1.0, 1.0, 0.9) * flareEffect;
+    
+    // Limb darkening (photosphere appears darker at edges)
+    float limbDarkening = pow(max(0.0, dot(WorldNormal, ViewDir)), 0.4);
+    baseColor *= limbDarkening;
+    
+    // Output
+    Output.BaseColor = baseColor;
+    Output.Metallic = 0.0;
+    Output.Specular = 0.0;
+    Output.Roughness = 1.0;
+    Output.Emissive = 1.0; // Full emission - sun emits light
+    Output.Normal = WorldNormal;
+    Output.WorldPosition = WorldPosition;
+    
+    return Output;
+}
+
+// ============== Pixel Shader Entry ==============
+
+void MainPS(
+    in FPixelShaderInput Input,
+    out FPixelShaderOutput Output
+)
+{
+    // Get surface data
+    float3 WorldPosition = Input.WorldPosition;
+    float3 WorldNormal = normalize(Input.WorldNormal);
+    float3 ViewDir = normalize(View.WorldCameraPosition - WorldPosition);
+    float2 UV = Input.TexCoord;
+    
+    // Evaluate surface
+    FSurfaceOutput Surface = EvaluateSunSurface(WorldPosition, WorldNormal, ViewDir, UV);
+    
+    // Output to GBuffer
+    Output.GBuffer.BaseColor = Surface.BaseColor;
+    Output.GBuffer.Metallic = Surface.Metallic;
+    Output.GBuffer.Specular = Surface.Specular;
+    Output.GBuffer.Roughness = Surface.Roughness;
+    Output.GBuffer.WorldNormal = Surface.Normal;
+    Output.GBuffer.Emissive = Surface.BaseColor * Surface.Emissive;
+}

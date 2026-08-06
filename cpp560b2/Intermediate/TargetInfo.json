@@ -1,0 +1,14 @@
+{
+	"Targets": [
+		{
+			"Name": "cpp560b2",
+			"Path": "../Source/cpp560b2.Target.cs",
+			"Type": "Game"
+		},
+		{
+			"Name": "cpp560b2Editor",
+			"Path": "../Source/cpp560b2Editor.Target.cs",
+			"Type": "Editor"
+		}
+	]
+}

@@ -1,0 +1,69 @@
+// =============================================================================
+// Mat_Sunspots.usf — Custom HLSL нода для Material Editor
+// Солнечные пятна: умбра, пенумбра, волокна, факелы
+// =============================================================================
+// Input: UV (float2), Time (float), Count (float), Size (float), 
+//        Darkness (float), PenumbraRatio (float), Activity (float)
+// Output: float3 (x=darkening, y=penumbra_mask, z=faculae)
+
+// Позиции пятен (псевдослучайные, привязанные к активным широтам ±30°)
+float totalDark = 0.0;
+float totalPenumbra = 0.0;
+float totalFaculae = 0.0;
+
+int spotCount = (int)clamp(Count * Activity * 2.0, 0, 20);
+
+for (int i = 0; i < spotCount; i++)
+{
+    // Генерация позиции пятна
+    float seed = float(i) * 127.1 + 311.7;
+    float spotU = frac(sin(seed) * 43758.5453);
+    
+    // Пятна появляются в поясах ±5..±30° от экватора
+    float latBand = frac(sin(seed * 1.7) * 27183.2) * 0.35 + 0.05;
+    float hemisphere = (frac(sin(seed * 2.3) * 13758.1) > 0.5) ? 1.0 : -1.0;
+    float spotV = 0.5 + hemisphere * latBand;
+    
+    // Медленное движение пятна (дифференциальное вращение)
+    float latFactor = abs(spotV - 0.5) * 2.0;
+    float spotDriftSpeed = 0.001 * (1.0 - 0.2 * latFactor * latFactor);
+    spotU = frac(spotU + Time * spotDriftSpeed);
+    
+    // Расстояние до пятна (на сфере)
+    float2 delta = UV - float2(spotU, spotV);
+    delta.x = min(abs(delta.x), 1.0 - abs(delta.x)); // Wrap around
+    float sinTheta = sin(UV.y * 3.14159);
+    delta.x *= max(sinTheta, 0.01); // Коррекция для сферы
+    float dist = length(delta);
+    
+    // Размер пятна (вариативный)
+    float thisSize = Size * (0.5 + frac(sin(seed * 3.1) * 5831.7));
+    
+    // Умбра
+    float umbra = 1.0 - smoothstep(0.0, thisSize, dist);
+    umbra = pow(umbra, 2.0);
+    
+    // Пенумбра (кольцо вокруг умбры)
+    float penumbraOuter = thisSize * PenumbraRatio;
+    float penumbra = (1.0 - smoothstep(thisSize * 0.3, penumbraOuter, dist))
+                   * smoothstep(0.0, thisSize, dist);
+    
+    // Волокнистая структура пенумбры
+    float angle = atan2(delta.y, delta.x);
+    float fibers = sin(angle * 12.0 + dist * 200.0) * 0.5 + 0.5;
+    penumbra *= lerp(0.7, 1.0, fibers);
+    
+    // Факелы (яркие области вокруг пятен)
+    float faculae = smoothstep(penumbraOuter, penumbraOuter * 2.5, dist)
+                  * (1.0 - smoothstep(penumbraOuter * 2.5, penumbraOuter * 5.0, dist));
+    
+    totalDark += umbra * Darkness;
+    totalPenumbra += penumbra * Darkness * 0.5;
+    totalFaculae += faculae;
+}
+
+totalDark = saturate(totalDark);
+totalPenumbra = saturate(totalPenumbra);
+totalFaculae = saturate(totalFaculae);
+
+return float3(totalDark, totalPenumbra, totalFaculae);

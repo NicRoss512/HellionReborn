@@ -1,0 +1,71 @@
+// ============================================================
+// RealisticSun — Solar Flare Post-Process
+// Визуальный эффект вспышки (экранный bloom)
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+
+float Time;
+int FlareCount;
+float4 FlareParams[4];
+float2 SunScreenPosition; // Позиция солнца на экране (0-1)
+
+// ============================================================
+// Anamorphic Lens Flare
+// ============================================================
+float3 ComputeLensFlare(float2 UV)
+{
+    float3 LensFlare = float3(0, 0, 0);
+
+    if (FlareCount == 0)
+        return LensFlare;
+
+    float2 Center = SunScreenPosition;
+    float2 Delta = UV - Center;
+
+    // Основной streak (горизонтальная полоса)
+    float HorizontalStreak = exp(-abs(Delta.y) * 100.0) *
+                              exp(-Delta.x * Delta.x * 5.0);
+
+    // Радиальные лучи
+    float Angle = atan2(Delta.y, Delta.x);
+    float Dist = length(Delta);
+    float Rays = pow(abs(sin(Angle * 3.0)), 20.0);
+    Rays += pow(abs(sin(Angle * 5.0 + 0.5)), 30.0) * 0.5;
+    float RaysFactor = Rays * exp(-Dist * 8.0);
+
+    // Ghost reflections (отражения в линзах)
+    for (int i = 1; i <= 5; i++)
+    {
+        float Scale = -0.5 + float(i) * 0.3;
+        float2 GhostPos = Center + Delta * Scale;
+        float GhostDist = length(UV - GhostPos);
+        float GhostRadius = 0.03 + float(i) * 0.01;
+
+        float Ghost = exp(-GhostDist * GhostDist / (2.0 * GhostRadius * GhostRadius));
+
+        // Хроматическая аберрация призрака
+        float3 GhostColor;
+        GhostColor.r = exp(-(GhostDist - 0.002) * (GhostDist - 0.002) / (2.0 * GhostRadius * GhostRadius));
+        GhostColor.g = Ghost;
+        GhostColor.b = exp(-(GhostDist + 0.002) * (GhostDist + 0.002) / (2.0 * GhostRadius * GhostRadius));
+
+        LensFlare += GhostColor * 0.1 / float(i);
+    }
+
+    // Суммарная интенсивность вспышек
+    float TotalIntensity = 0.0;
+    for (int f = 0; f < min(FlareCount, 4); f++)
+    {
+        float Progress = FlareParams[f].w;
+        float Intensity = FlareParams[f].z;
+        float TimeCurve = (Progress < 0.1) ? Progress / 0.1 : exp(-(Progress - 0.1) * 3.0);
+        TotalIntensity += Intensity * TimeCurve;
+    }
+
+    LensFlare += float3(1.0, 0.95, 0.8) * HorizontalStreak * 0.3;
+    LensFlare += float3(1.0, 0.9, 0.7) * RaysFactor * 0.2;
+    LensFlare *= TotalIntensity * 0.01;
+
+    return LensFlare;
+}

@@ -1,0 +1,14 @@
+// Генерация всех материалов
+FSunMaterialConfig Config;
+Config.OutputPath = TEXT("/Game/Materials/Sun/");
+Config.bVulkanOptimizations = true;
+URealisticSunMaterialGenerator::GenerateAllMaterials(Config);
+
+// Создание динамического инстанса
+UMaterialInstanceDynamic* SurfaceMID =
+    USunMaterialInstanceFactory::CreateSurfaceMaterialInstance(
+        this, ParentMaterial, 5778.0f, 1.0f, 0.3f, 0.5f, 0.0f);
+
+// Обновление солнечных пятен
+USunMaterialInstanceFactory::UpdateSunspotParameters(SurfaceMID,
+    Latitudes, Longitudes, Sizes, Twists);

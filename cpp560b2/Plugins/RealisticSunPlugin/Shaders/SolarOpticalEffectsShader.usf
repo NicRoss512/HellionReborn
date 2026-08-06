@@ -1,0 +1,353 @@
+// ============================================
+// Solar Optical Effects Shader
+// God Rays, Lens Flare, Atmospheric Scattering
+// UE5.6 Native HLSL Implementation
+// ============================================
+
+#include "/Engine/Private/PostProcessCommon.usf"
+#include "/Engine/Private/Common.usf"
+
+// ============== Constants ==============
+#define PI 3.14159265359
+#define TWO_PI 6.28318530718
+#define NUM_SAMPLES 64
+
+// ============== Noise Functions ==============
+
+float Hash(float n)
+{
+    return frac(sin(n) * 43758.5453123);
+}
+
+float Hash2(float2 p)
+{
+    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453123);
+}
+
+float3 Hash3(float3 p)
+{
+    p = float3(
+        dot(p, float3(127.1, 311.7, 74.7)),
+        dot(p, float3(269.5, 183.3, 246.1)),
+        dot(p, float3(113.5, 271.9, 124.6))
+    );
+    return frac(sin(p) * 43758.5453123);
+}
+
+// ============== God Rays (Volumetric Light) ==============
+
+// Radial blur from sun position
+float3 GodRays(float2 UV, float2 SunScreenPos, float Intensity, float Decay, float Exposure, int Samples)
+{
+    float3 Color = float3(0, 0, 0);
+    
+    // Direction from current pixel to sun
+    float2 DeltaUV = (UV - SunScreenPos) / float(Samples);
+    
+    // Start from sun position
+    float2 SampleUV = SunScreenPos;
+    
+    float illuminationDecay = 1.0;
+    
+    for (int i = 0; i < Samples; i++)
+    {
+        SampleUV += DeltaUV;
+        
+        // Check bounds
+        if (SampleUV.x < 0.0 || SampleUV.x > 1.0 || SampleUV.y < 0.0 || SampleUV.y > 1.0)
+            continue;
+        
+        // Sample scene depth/color
+        float SceneDepth = Texture2DSample(SceneDepthTexture, SceneDepthTextureSampler, SampleUV).r;
+        float3 SampleColor = Texture2DSample(SceneColorTexture, SceneColorTextureSampler, SampleUV).rgb;
+        
+        // Only apply to sun pixels (very bright)
+        float brightness = dot(SampleColor, float3(0.299, 0.587, 0.114));
+        float sunContrib = smoothstep(0.8, 1.0, brightness);
+        
+        // Accumulate with decay
+        Color += SampleColor * illuminationDecay * sunContrib;
+        illuminationDecay *= Decay;
+    }
+    
+    return Color * Exposure * Intensity;
+}
+
+// Improved god rays with occlusion
+float3 GodRaysWithOcclusion(float2 UV, float2 SunScreenPos, float Intensity, 
+                            float Decay, float Exposure, float Density, float Time)
+{
+    float3 Color = float3(0, 0, 0);
+    
+    float2 DeltaUV = (UV - SunScreenPos) / float(NUM_SAMPLES);
+    float2 SampleUV = SunScreenPos;
+    
+    float illuminationDecay = 1.0;
+    float totalWeight = 0.0;
+    
+    for (int i = 0; i < NUM_SAMPLES; i++)
+    {
+        SampleUV += DeltaUV;
+        
+        if (any(SampleUV < 0.0) || any(SampleUV > 1.0))
+            continue;
+        
+        // Depth-based occlusion
+        float SceneDepth = Texture2DSample(SceneDepthTexture, SceneDepthTextureSampler, SampleUV).r;
+        float LinearDepth = CalcLinearDepth(SceneDepth);
+        
+        // Add atmospheric noise for dust particles
+        float noise = Hash2(SampleUV * 100.0 + Time * 0.1);
+        float dust = smoothstep(0.3, 0.7, noise) * Density;
+        
+        // Sun brightness at this position
+        float3 SampleColor = Texture2DSample(SceneColorTexture, SceneColorTextureSampler, SampleUV).rgb;
+        float brightness = dot(SampleColor, float3(0.299, 0.587, 0.114));
+        
+        // Modulate by depth and dust
+        float contribution = brightness * illuminationDecay * (1.0 + dust);
+        
+        Color += SampleColor * contribution;
+        totalWeight += illuminationDecay;
+        
+        illuminationDecay *= Decay;
+    }
+    
+    if (totalWeight > 0.0)
+        Color /= totalWeight;
+    
+    return Color * Exposure * Intensity;
+}
+
+// ============== Lens Flare ==============
+
+// Ghost flare element
+float3 GhostFlare(float2 UV, float2 SunScreenPos, float Intensity, float2 Offset, 
+                  float Size, float3 Color, float2 AspectRatio)
+{
+    // Ghost position (reflected/inverted from sun)
+    float2 GhostPos = SunScreenPos + Offset;
+    float2 AspectCorrectedUV = UV * AspectRatio;
+    float2 AspectCorrectedGhost = GhostPos * AspectRatio;
+    
+    // Distance to ghost center
+    float Dist = length(AspectCorrectedUV - AspectCorrectedGhost);
+    
+    // Hexagonal aperture approximation
+    float angle = atan2(UV.y - GhostPos.y, UV.x - GhostPos.x);
+    float hexDist = Dist * (1.0 + 0.1 * cos(angle * 6.0));
+    
+    // Smooth falloff
+    float Flare = smoothstep(Size, Size * 0.1, hexDist);
+    
+    // Chromatic aberration at edges
+    float3 AberratedColor = Color;
+    AberratedColor.r *= 1.0 + Dist * 2.0;
+    AberratedColor.b *= 1.0 - Dist * 1.0;
+    AberratedColor = saturate(AberratedColor);
+    
+    return AberratedColor * Flare * Intensity;
+}
+
+// Anamorphic lens flare
+float3 AnamorphicFlare(float2 UV, float2 SunScreenPos, float Intensity, 
+                       float Width, float Height, float3 Color)
+{
+    // Horizontal streak
+    float dx = abs(UV.x - SunScreenPos.x);
+    float dy = abs(UV.y - SunScreenPos.y);
+    
+    // Stretched horizontally
+    float Flare = exp(-dx * dx * Width - dy * dy * Height);
+    
+    // Chromatic separation
+    float3 Chromatic = float3(
+        exp(-dx * dx * Width * 0.9),
+        exp(-dx * dx * Width * 1.0),
+        exp(-dx * dx * Width * 1.1)
+    );
+    
+    return Chromatic * Flare * Intensity * Color;
+}
+
+// Aperture diffraction spikes
+float3 DiffractionSpikes(float2 UV, float2 SunScreenPos, float Intensity, 
+                         int NumSpikes, float Length, float Width, float3 Color)
+{
+    float2 Delta = UV - SunScreenPos;
+    float Dist = length(Delta);
+    float Angle = atan2(Delta.y, Delta.x);
+    
+    // Create spikes
+    float Spikes = 0.0;
+    for (int i = 0; i < NumSpikes; i++)
+    {
+        float SpikeAngle = PI * float(i) / float(NumSpikes);
+        
+        // Angular distance to spike
+        float AngleDiff = abs(Angle - SpikeAngle);
+        AngleDiff = min(AngleDiff, PI - AngleDiff);
+        AngleDiff = min(AngleDiff, abs(AngleDiff - PI));
+        
+        // Spike shape
+        float Spike = exp(-AngleDiff * AngleDiff * Width * 100.0);
+        Spike *= exp(-Dist * Length * 10.0);
+        
+        Spikes += Spike;
+    }
+    
+    return Color * Spikes * Intensity;
+}
+
+// Complete lens flare system
+float3 FullLensFlare(float2 UV, float2 SunScreenPos, float Intensity, float Time, float2 AspectRatio)
+{
+    float3 Flare = float3(0, 0, 0);
+    
+    // Primary ghost flares (internal reflections)
+    Flare += GhostFlare(UV, SunScreenPos, Intensity * 0.3, float2(0.5, 0.0), 0.1, float3(1, 0.9, 0.8), AspectRatio);
+    Flare += GhostFlare(UV, SunScreenPos, Intensity * 0.2, float2(-0.3, 0.1), 0.08, float3(0.8, 0.9, 1.0), AspectRatio);
+    Flare += GhostFlare(UV, SunScreenPos, Intensity * 0.15, float2(0.7, -0.05), 0.05, float3(1, 0.95, 0.85), AspectRatio);
+    Flare += GhostFlare(UV, SunScreenPos, Intensity * 0.1, float2(-0.5, -0.2), 0.03, float3(0.9, 1.0, 0.9), AspectRatio);
+    Flare += GhostFlare(UV, SunScreenPos, Intensity * 0.25, float2(0.3, 0.15), 0.12, float3(1, 0.85, 0.7), AspectRatio);
+    
+    // Anamorphic flare
+    Flare += AnamorphicFlare(UV, SunScreenPos, Intensity * 0.4, 1.0, 50.0, float3(0.8, 0.9, 1.0));
+    
+    // Diffraction spikes (4 or 6 blade aperture)
+    Flare += DiffractionSpikes(UV, SunScreenPos, Intensity * 0.3, 4, 0.5, 1.0, float3(1, 0.95, 0.9));
+    
+    // Subtle animated dust on lens
+    float dustNoise = Hash2(UV * 500.0 + Time * 0.1);
+    float dust = smoothstep(0.97, 1.0, dustNoise);
+    float SunDist = length(UV - SunScreenPos);
+    Flare += dust * Intensity * 0.1 * smoothstep(0.5, 0.0, SunDist);
+    
+    return Flare;
+}
+
+// ============== Atmospheric Scattering ==============
+
+// Rayleigh scattering coefficient
+float3 RayleighScattering(float wavelength, float density)
+{
+    // Rayleigh scattering: proportional to 1/λ⁴
+    float3 invWavelength = float3(
+        pow(1.0 / 650.0, 4.0),  // Red
+        pow(1.0 / 570.0, 4.0),  // Green
+        pow(1.0 / 475.0, 4.0)   // Blue
+    );
+    
+    return invWavelength * density * 5.8e-6;
+}
+
+// Mie scattering coefficient (aerosols, dust)
+float MieScattering(float cosTheta, float density)
+{
+    // Henyey-Greenstein phase function
+    float g = 0.76; // Asymmetry factor
+    float g2 = g * g;
+    
+    float phase = (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5);
+    phase /= 4.0 * PI;
+    
+    return phase * density * 2.1e-5;
+}
+
+// Atmospheric scattering for sun disk
+float3 AtmosphericScattering(float3 ViewDir, float3 SunDir, float SunIntensity)
+{
+    float cosTheta = dot(ViewDir, SunDir);
+    
+    // Rayleigh (sky blue)
+    float3 Rayleigh = RayleighScattering(1.0, 1.0);
+    float rayleighPhase = 3.0 / (16.0 * PI) * (1.0 + cosTheta * cosTheta);
+    
+    // Mie (white glare around sun)
+    float Mie = MieScattering(cosTheta, 1.0);
+    
+    // Combine
+    float3 SkyColor = Rayleigh * rayleighPhase + Mie;
+    SkyColor *= SunIntensity;
+    
+    return SkyColor;
+}
+
+// ============== Bloom ==============
+
+// Threshold and soft knee for bloom extraction
+float3 ExtractBloom(float3 Color, float Threshold, float Knee)
+{
+    float brightness = dot(Color, float3(0.2126, 0.7152, 0.0722));
+    
+    // Soft knee
+    float softKnee = Threshold - Knee;
+    float contribution = smoothstep(softKnee, Threshold + Knee, brightness);
+    
+    return Color * contribution;
+}
+
+// ============== Uniforms ==============
+
+uniform float Time;
+uniform float GodRayIntensity;
+uniform float GodRayDecay;
+uniform float GodRayExposure;
+uniform float GodRayDensity;
+uniform float LensFlareIntensity;
+uniform float BloomIntensity;
+uniform float BloomThreshold;
+uniform float2 SunScreenPosition;
+uniform float SunIntensity;
+uniform float2 Resolution;
+
+// ============== Main Post-Process ==============
+
+float3 ApplySolarOpticalEffects(float2 UV, float3 SceneColor)
+{
+    float2 AspectRatio = float2(Resolution.x / Resolution.y, 1.0);
+    
+    // God rays
+    float3 godRays = GodRaysWithOcclusion(UV, SunScreenPosition, GodRayIntensity,
+                                          GodRayDecay, GodRayExposure, GodRayDensity, Time);
+    
+    // Lens flare
+    float3 lensFlare = FullLensFlare(UV, SunScreenPosition, LensFlareIntensity, Time, AspectRatio);
+    
+    // Atmospheric scattering around sun
+    float3 viewDir = float3(UV * 2.0 - 1.0, 1.0);
+    viewDir = normalize(viewDir);
+    float3 sunDir = float3(SunScreenPosition * 2.0 - 1.0, 1.0);
+    sunDir = normalize(sunDir);
+    float3 atmosphere = AtmosphericScattering(viewDir, sunDir, SunIntensity * 0.1);
+    atmosphere *= smoothstep(0.3, 0.0, length(UV - SunScreenPosition));
+    
+    // Combine all effects
+    float3 Result = SceneColor;
+    Result += godRays;
+    Result += lensFlare;
+    Result += atmosphere;
+    
+    // Bloom contribution
+    float3 bloom = ExtractBloom(SceneColor, BloomThreshold, 0.5);
+    Result += bloom * BloomIntensity;
+    
+    return Result;
+}
+
+// ============== Pixel Shader Entry ==============
+
+void MainPS(
+    in float4 InPosition : SV_Position,
+    in float2 InTexCoord : TEXCOORD0,
+    out float4 OutColor : SV_Target0
+)
+{
+    float2 UV = InTexCoord;
+    
+    float3 SceneColor = Texture2DSample(SceneColorTexture, SceneColorTextureSampler, UV).rgb;
+    
+    float3 Result = ApplySolarOpticalEffects(UV, SceneColor);
+    
+    OutColor = float4(Result, 1.0);
+}

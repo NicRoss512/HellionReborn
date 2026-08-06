@@ -1,0 +1,41 @@
+// SunMaterialGenerator.h
+// Генератор материалов для Солнца
+// Загружает предсозданные Material Assets
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "SunMaterialGenerator.generated.h"
+
+UCLASS()
+class CPP560B2_API USunMaterialGenerator : public UObject
+{
+    GENERATED_BODY()
+
+public:
+    // Пути к Material Assets (настраиваются в Blueprint или коде)
+    static FString SunSurfaceMaterialPath;
+    static FString CoronaMaterialPath;
+    static FString ProminenceMaterialPath;
+    static FString FullSunMaterialPath;
+
+    // Создать Dynamic Material Instance для поверхности Солнца
+    static UMaterialInstanceDynamic* CreateSunSurfaceMaterial(UObject* InParent);
+
+    // Создать Dynamic Material Instance для короны
+    static UMaterialInstanceDynamic* CreateCoronaMaterial(UObject* InParent);
+
+    // Создать Dynamic Material Instance для протуберанцев
+    static UMaterialInstanceDynamic* CreateProminenceMaterial(UObject* InParent);
+
+    // Создать Dynamic Material Instance для полного Солнца
+    static UMaterialInstanceDynamic* CreateFullSunMaterial(UObject* InParent);
+
+    // Загрузить базовый материал по пути
+    static UMaterialInterface* LoadMaterialAsset(const FString& Path);
+
+    // Инициализация путей по умолчанию
+    static void InitializeDefaultPaths();
+};

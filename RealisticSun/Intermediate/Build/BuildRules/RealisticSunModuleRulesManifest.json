@@ -1,0 +1,9 @@
+{
+	"SourceFiles": [
+		"/home/ross/mnt/2t/unrealengine/project/RealisticSun/Source/RealisticSun/RealisticSun.Build.cs",
+		"/home/ross/mnt/2t/unrealengine/project/RealisticSun/Plugins/Plugins/RealisticSun/Source/RealisticSun/RealisticSun.Build.cs",
+		"/home/ross/mnt/2t/unrealengine/project/RealisticSun/Source/RealisticSun.Target.cs",
+		"/home/ross/mnt/2t/unrealengine/project/RealisticSun/Source/RealisticSunEditor.Target.cs"
+	],
+	"EngineVersion": "5.6.0"
+}

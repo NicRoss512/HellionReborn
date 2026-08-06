@@ -1,0 +1,54 @@
+// ============================================================
+// RealisticSun — Advanced Limb Darkening
+// Физически-корректное потемнение к краю по Neckel & Labs (1994)
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+
+// ============================================================
+// Neckel & Labs 5-параметрическая модель
+// I(μ)/I(1) = Σ aₖ μᵏ  (k=0..5)
+// Коэффициенты для разных длин волн
+// ============================================================
+
+// Коэффициенты для λ = 500 нм (зелёный)
+static const float A_500[6] = { 0.3503, 0.8468, -0.2676, 0.1364, -0.0682, 0.0023 };
+
+// Коэффициенты для λ = 400 нм (синий)
+static const float A_400[6] = { 0.0585, 1.4708, -1.0518, 0.7048, -0.2821, 0.0998 };
+
+// Коэффициенты для λ = 600 нм (оранжевый)
+static const float A_600[6] = { 0.4351, 0.6920, -0.1570, 0.0590, -0.0310, 0.0019 };
+
+// Коэффициенты для λ = 700 нм (красный)
+static const float A_700[6] = { 0.5093, 0.5554, -0.0640, -0.0100, 0.0060, 0.0033 };
+
+float NeckelLabsLimbDarkening(float Mu, float Coeffs[6])
+{
+    float Result = 0.0;
+    float MuPow = 1.0;
+
+    for (int k = 0; k < 6; k++)
+    {
+        Result += Coeffs[k] * MuPow;
+        MuPow *= Mu;
+    }
+
+    return max(Result, 0.0);
+}
+
+// ============================================================
+// Полихроматическое потемнение к краю
+// Возвращает RGB модификатор
+// ============================================================
+float3 ChromaticLimbDarkening(float CosTheta)
+{
+    float Mu = max(CosTheta, 0.001);
+
+    float3 Result;
+    Result.r = NeckelLabsLimbDarkening(Mu, A_700); // Red channel
+    Result.g = NeckelLabsLimbDarkening(Mu, A_500); // Green channel
+    Result.b = NeckelLabsLimbDarkening(Mu, A_400); // Blue channel
+
+    return Result;
+}

@@ -1,0 +1,10 @@
+// =============================================================================
+// Mat_LimbDarkening.usf — Custom HLSL нода для Material Editor
+// Потемнение к краю (Neckel & Labs)
+// =============================================================================
+// Input: Mu (float), Strength (float)
+// Output: float
+
+#include "/Plugin/RealisticSun/SunCommon.ush"
+float ld = LimbDarkeningSimple(saturate(Mu));
+return lerp(1.0, ld, Strength);
