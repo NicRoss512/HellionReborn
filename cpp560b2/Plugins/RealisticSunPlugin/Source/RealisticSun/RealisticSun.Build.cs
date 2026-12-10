@@ -9,7 +9,7 @@ public class RealisticSun : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        // ============== Public Dependencies ==============
+        // ============== Public Dependencies =============
         PublicDependencyModuleNames.AddRange(new string[]
         {
             "Core",
@@ -19,11 +19,10 @@ public class RealisticSun : ModuleRules
             "RenderCore",
             "RHI",
             "Projects",
-            "AssetRegistry",
-            "UnrealEd"
+            "AssetRegistry"
         });
 
-        // ============== Private Dependencies ==============
+        // ============== Private Dependencies =============
         PrivateDependencyModuleNames.AddRange(new string[]
         {
             "Niagara",
@@ -32,8 +31,8 @@ public class RealisticSun : ModuleRules
             "AssetRegistry"
         });
 
-        // ============== Platform-Specific Settings ==============
-        
+        // ============== Platform-Specific Settings =============
+
         if (Target.Platform == UnrealTargetPlatform.Linux)
         {
             AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
@@ -47,12 +46,12 @@ public class RealisticSun : ModuleRules
             PrivateDependencyModuleNames.Add("D3D12");
         }
 
-        // ============== Editor-Only Dependencies ==============
+        // ============== Editor-Only Dependencies =============
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new string[]
             {
-//                "UnrealEd",
+                "UnrealEd",
                 "MaterialEditor",
                 "EditorStyle",
                 "LevelEditor",
@@ -61,22 +60,18 @@ public class RealisticSun : ModuleRules
             });
         }
 
-        // ============== Include Paths ==============
+        // ============== Include Paths =============
         PrivateIncludePaths.AddRange(new string[]
         {
             Path.Combine(ModuleDirectory, "Private"),
             Path.Combine(ModuleDirectory, "Public")
         });
 
-        // ============== Shader Directories (UE5.6 API) ==============
-        //ShaderDirectories.Add(Path.Combine(ModuleDirectory, "../../Shaders"));
-        Path.Combine(ModuleDirectory, "../../Shaders");
-
-        // ============== Preprocessor Definitions ==============
+        // ============== Preprocessor Definitions =============
         PublicDefinitions.Add("REALISTIC_SUN_VERSION_MAJOR=1");
         PublicDefinitions.Add("REALISTIC_SUN_VERSION_MINOR=0");
         PublicDefinitions.Add("REALISTIC_SUN_VERSION_PATCH=0");
-        
+
         PublicDefinitions.Add("SUN_ENABLE_GRANULATION=1");
         PublicDefinitions.Add("SUN_ENABLE_SUNSPOTS=1");
         PublicDefinitions.Add("SUN_ENABLE_CORONA=1");

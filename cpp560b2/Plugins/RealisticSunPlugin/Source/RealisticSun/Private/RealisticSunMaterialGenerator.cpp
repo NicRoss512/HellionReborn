@@ -999,8 +999,10 @@ bool URealisticSunMaterialGenerator::SaveMaterialAsset(UMaterial* Material)
 	if (!Material)
 		return false;
 
+#if WITH_EDITOR
 	Material->PreEditChange(nullptr);
 	Material->PostEditChange();
+#endif
 	Material->MarkPackageDirty();
 
 	return true;

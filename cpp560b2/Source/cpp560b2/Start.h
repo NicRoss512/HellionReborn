@@ -25,7 +25,7 @@ protected:
 
     // Путь к JSON-файлу (можно задать в редакторе)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
-    FString JsonFileName = TEXT("SolarSystem.json");
+    FString JsonFileName = TEXT("SolarSystem_hcb.json");
 
     // Масштаб: сколько метров в одном Unreal Unit
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")

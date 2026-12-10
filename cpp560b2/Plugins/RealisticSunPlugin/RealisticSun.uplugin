@@ -19,7 +19,7 @@
 		{
 			"Name": "RealisticSun",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostConfigInit",
 			"PlatformAllowList": [
 				"Win64",
 				"Linux"
