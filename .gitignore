@@ -1,0 +1,13 @@
+# Unreal Engine build artifacts
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+**/Binaries/
+*.o
+*.d
+*.log
+
+# IDE
+.vscode/
+.continue/
+.idea/
