@@ -18,6 +18,13 @@ public class cpp560b2 : ModuleRules
                 "RealisticSun"
                 });
 
+		// JSON-пресеты тел лежат в Content как не-ассетные файлы: UE не стейджит их
+		// по умолчанию, и в Shipping-сборке LoadCelestialBodies падает → чёрный экран.
+		// NonUFS = копируются рядом с Content в StagedBuilds (проверено вручную).
+		RuntimeDependencies.Add("$(ProjectDir)/Content/SolarSystem_h.json", StagedFileType.NonUFS);
+		RuntimeDependencies.Add("$(ProjectDir)/Content/SolarSystem_hcb.json", StagedFileType.NonUFS);
+		RuntimeDependencies.Add("$(ProjectDir)/Content/SolarSystem_ss.json", StagedFileType.NonUFS);
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
