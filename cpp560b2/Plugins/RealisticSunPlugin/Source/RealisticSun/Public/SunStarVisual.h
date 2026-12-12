@@ -1,0 +1,169 @@
+// SunStarVisual.h
+// Визуал звезды целиком принадлежит плагину: 4 оболочки (фотосфера, хромосфера,
+// протуберанцы, корона), динамические материалы, PointLight в центре и
+// PostProcessVolume с оптическими эффектами. Основной код (HellionActor) только
+// вызывает BuildStar() с параметрами из JSON.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "SunStarVisual.generated.h"
+
+class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
+class APostProcessVolume;
+
+/** Параметры всей визуальной структуры звезды. */
+USTRUCT(BlueprintType)
+struct REALISTICSUN_API FSunStarVisualConfig
+{
+	GENERATED_BODY()
+
+	// ----- геометрия -----
+	/** Радиус поверхности в UU (Radius / MetersPerUU * VisualScale). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float SunRadiusUU = 1000.0f;
+
+	/** Оболочка хромосферы, множитель радиуса (SDO: тонкая красная кайма). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float ChromosphereShellScale = 1.05f;
+
+	/** Оболочка протуберанцер, множитель радиуса (видны нити вне диска). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float ProminenceShellScale = 1.4f;
+
+	/** Оболочка короны, множитель радиуса (длинные стримеры до ~2.6 R). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float CoronaShellScale = 2.6f;
+
+	// ----- параметры материалов -----
+	/** Скорость вращения поверхности, град/сек (360 / период_сек). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float RotationSpeedDegPerSec = 0.0042f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float SurfaceTemperature = 5778.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float GranulationScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float GranulationContrast = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float ChromosphereIntensity = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float ProminenceIntensity = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float CoronaIntensity = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float CoronaExtent = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
+	float CoronaTemperature = 2000000.0f;
+
+	// ----- PointLight в центре звезды -----
+	/**
+	 * Интенсивность в candela. Значение подобрано «на глаз» под освещение
+	 * последней планеты при MetersPerUU=1 (масштаб AU в UU) — не трогать без нужды.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Light")
+	float LightIntensity = 7766279436516720640.0f;
+
+	/** Радиус затухания: большой, чтобы свет доставал до последней планеты. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Light")
+	float LightAttenuationRadius = 1.0e20f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Light")
+	FLinearColor LightColor = FLinearColor(1.0f, 0.95f, 0.88f, 1.0f);
+
+	/** Тени от звезды выключены по умолчанию: свет стоит ВНУТРИ непрозрачной оболочки. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Light")
+	bool bLightCastShadows = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Light")
+	bool bEnablePointLight = true;
+
+	// ----- пост-процесс (гало, лучи диафрагмы, гости объектива) -----
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|PostProcess")
+	bool bEnablePostProcess = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|PostProcess")
+	float GodRayIntensity = 1.0f;
+
+	// ----- ассеты -----
+	/** Пакет с материалами M_Sun* / PP_SolarOpticalEffects (генерирует Start.cpp). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Assets")
+	FString MaterialPackagePath = TEXT("/Game/Materials/Sun/");
+};
+
+/**
+ * Компонент-владелец визуала звезды. Вызывать один раз:
+ *   StarVisual->BuildStar(VisualRoot, Config);
+ * После BuildStar компонент каждый кадр обновляет CameraPos во всех материалах
+ * (корректный viewDir/окклюзия изнутри короны) и SunScreenPos в пост-процессе.
+ */
+UCLASS(ClassGroup = (RealisticSun), meta = (BlueprintSpawnableComponent))
+class REALISTICSUN_API USunStarVisualComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	USunStarVisualComponent();
+
+	/** Строит всю структуру звезды под Parent (оболочки + MID + свет + PP). */
+	void BuildStar(USceneComponent* Parent, const FSunStarVisualConfig& InConfig);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	UStaticMeshComponent* GetSurfaceMesh() const { return SurfaceMesh; }
+	UPointLightComponent* GetSunLight() const { return SunLight; }
+	const FSunStarVisualConfig& GetConfig() const { return Config; }
+
+protected:
+	UPROPERTY(Transient)
+	UStaticMeshComponent* SurfaceMesh;
+
+	UPROPERTY(Transient)
+	UStaticMeshComponent* ChromosphereMesh;
+
+	UPROPERTY(Transient)
+	UStaticMeshComponent* ProminenceMesh;
+
+	UPROPERTY(Transient)
+	UStaticMeshComponent* CoronaMesh;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* SurfaceMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* ChromosphereMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* ProminenceMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* CoronaMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* OpticalMID;
+
+	UPROPERTY(Transient)
+	UPointLightComponent* SunLight;
+
+	UPROPERTY(Transient)
+	APostProcessVolume* PPVolume;
+
+private:
+	UStaticMeshComponent* MakeShell(USceneComponent* Parent, const TCHAR* Name, float ShellScale);
+	UMaterialInstanceDynamic* MakeMID(UMaterialInterface* BaseMaterial);
+	void SetCameraParam(const FVector& CamLocation);
+
+	FSunStarVisualConfig Config;
+	bool bBuilt = false;
+};

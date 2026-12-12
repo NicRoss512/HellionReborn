@@ -1,18 +1,25 @@
 /*
- * RealisticSunPlugin - сборка графов 5 материалов солнца.
+ * RealisticSunPlugin - сборка графов 5 материалов солнца (v2).
  * Перенесено из RealisticSunMaterialGenerator.cpp (раздел "Material Graph Builders").
  *
- * HLSL полностью переписан (реалистичный визуал звезды):
- *  - custom node Unreal НЕ поддерживает объявление функций внутри ноды — весь код инлайн;
- *  - подключения идут по индексам Inputs[1..N]: AddCustomNode гарантирует один
- *    дефолтный вход (индекс 0) перед именованными — НЕ менять без синхронной правки графов;
- *  - центр солнца берётся из ObjectPositionWS (меш), а не из SunCenter-параметра:
- *    HellionActor никогда не задавал SunCenter (по умолчанию Black = начало координат);
- *  - корона/хромосфера больше не зависят от параметра SunRadius (HellionActor не задавал
- *    его на этих MID): масштаб меша зашит в HellionActor::SetupVisual (1.5 R и 1.05 R),
- *    лимб диска на проекции оболочки считается от этих констант;
- *  - свечения (корона/хромосфера/протуберанцы) — BLEND_Additive: чёрная оболочка
- *    при нулевом эмиссиве больше невозможна, свет просто аддитивно складывается.
+ * Устройство графов:
+ *  - custom node Unreal НЕ поддерживает объявление функций внутри ноды — весь HLSL инлайн;
+ *  - индексация входов ДЕТЕРМИНИРОВАННАЯ С 0: AddCustomNode делает Inputs.Reset()
+ *    и добавляет именованные входы с 0; подключения — Inputs[0..N-1];
+ *    НЕ менять без синхронной правки всех 5 графов;
+ *  - центр солнца — ObjectPositionWS (позиция меша), а не параметр;
+ *  - позиция камеры — вектор-параметр CameraPos (компонент StarVisual обновляет
+ *    каждый кадр): по нему считается viewDir, экранный радиус projR в радиусах
+ *    солнца и ОККЛЮЗИЯ фотосферой — она корректна и изнутри короны (пролёт
+ *    планеты сквозь оболочки без артефактов обратной стороны меша);
+ *  - SunRadius задаётся компонентом StarVisual на всех оболочках — шейдеры
+ *    не привязаны к масштабам мешей (никаких констант 1/1.5, 1/1.05);
+ *  - свечения (корона/хромосфера/протуберанцы) — BLEND_Additive.
+ *
+ * Референсы (см. референсные изображения): клеточная грануляция с тёмными
+ * дорожками (DKIST), кластеры пятен с полутенями-филаментами (NOAO/SDO),
+ * радиальные стримеры короны на полном диске (SDO) и во время затмения (ESO),
+ * рваная H-альфа кайма хромосферы, радиальные нити протуберанцер.
  */
 #include "RealisticSunMaterialGenerator.h"
 
@@ -24,7 +31,6 @@
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionTime.h"
-#include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionObjectPositionWS.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
@@ -52,7 +58,7 @@ namespace
 
 void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraph(UMaterial* Material, bool bVulkanTarget)
 {
-	// Фотосфера: грануляция, солнечные пятна, фракулы, квадратичное лимб-затемнение.
+	// Фотосфера: клеточная грануляция, кластеры пятен, фракулы, лимб-затемнение.
 	if (!Material) return;
 
 	Material->BlendMode = BLEND_Opaque;
@@ -64,20 +70,24 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraph(UMaterial* Materi
 	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
 	UMaterialExpressionVertexNormalWS* VertexNormal = AddVertexNormal(Material, FVector2D(-600, -60));
 	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, 60));
-	UMaterialExpressionCameraVectorWS* CameraVec = MakeExpr<UMaterialExpressionCameraVectorWS>(Material, FVector2D(-600, 180));
+
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 180), TEXT("Runtime"));
 
 	UMaterialExpressionScalarParameter* TempParam = AddScalarParameter(Material, TEXT("SurfaceTemperature"), 5778.0f, FVector2D(-600, 300), TEXT("Sun Physics"));
 	UMaterialExpressionScalarParameter* GranScaleParam = AddScalarParameter(Material, TEXT("GranulationScale"), 1.0f, FVector2D(-600, 420), TEXT("Surface Features"));
-	UMaterialExpressionScalarParameter* GranContrastParam = AddScalarParameter(Material, TEXT("GranulationContrast"), 0.3f, FVector2D(-600, 540), TEXT("Surface Features"));
+	UMaterialExpressionScalarParameter* GranContrastParam = AddScalarParameter(Material, TEXT("GranulationContrast"), 0.35f, FVector2D(-600, 540), TEXT("Surface Features"));
 	UMaterialExpressionScalarParameter* RotationParam = AddScalarParameter(Material, TEXT("RotationSpeed"), 0.0042f, FVector2D(-600, 660), TEXT("Sun Physics"));
 
-	// Inline HLSL - инлайн, без функций, return float4
 	FString SurfaceHLSL = TEXT(R"(
-// Фотосфера: грануляция, пятна, фракулы, лимб-затемнение. Всё инлайн — custom node не поддерживает функции.
+// Фотосфера: клеточная грануляция, кластеры пятен с филаментами, фракулы,
+// чёрное тело, квадратичное лимб-затемнение. Всё инлайн — custom node без функций.
 float3 rel = WorldPosition - SunCenter;
 float3 dir = normalize(rel + float3(1e-5, 0.0, 0.0));
 float3 Nrm = normalize(WorldNormal);
-float3 ViewDir = normalize(CameraVector);
+float3 toCam = CameraPos - WorldPosition;
+float3 ViewDir = toCam / max(length(toCam), 1e-5);
 float mu = saturate(dot(Nrm, ViewDir));
 
 // вращение звезды: образец шума качается вокруг оси Z
@@ -86,43 +96,76 @@ float cosA = cos(ang);
 float sinA = sin(ang);
 float3 rot = float3(dir.x * cosA - dir.y * sinA, dir.x * sinA + dir.y * cosA, dir.z);
 
-// — грануляция: 4 октавы value-noise (инлайн, без функций) —
-float3 gq = rot * (55.0 * max(GranScale, 0.05));
-float gsum = 0.0;
-float gamp = 0.55;
-float gtot = 0.0;
-float3 gqr = gq;
-for (int go = 0; go < 4; go++)
+// — грануляция: клетки (Worley F1) — яркие центры, тёмные дорожки. 2 октавы. —
+float3 wq = rot * (22.0 * max(GranScale, 0.05));
+float3 wi = floor(wq);
+float3 wf = frac(wq);
+float wF1 = 8.0;
+for (int wz = -1; wz <= 1; wz++)
 {
-	float3 gic = floor(gqr);
-	float3 gfc = frac(gqr);
-	gfc = gfc * gfc * (3.0 - 2.0 * gfc);
-	float3 gsd = float3(127.1, 311.7, 74.7);
-	float ga000 = frac(sin(dot(gic + float3(0.0, 0.0, 0.0), gsd)) * 43758.5453);
-	float ga100 = frac(sin(dot(gic + float3(1.0, 0.0, 0.0), gsd)) * 43758.5453);
-	float ga010 = frac(sin(dot(gic + float3(0.0, 1.0, 0.0), gsd)) * 43758.5453);
-	float ga110 = frac(sin(dot(gic + float3(1.0, 1.0, 0.0), gsd)) * 43758.5453);
-	float ga001 = frac(sin(dot(gic + float3(0.0, 0.0, 1.0), gsd)) * 43758.5453);
-	float ga101 = frac(sin(dot(gic + float3(1.0, 0.0, 1.0), gsd)) * 43758.5453);
-	float ga011 = frac(sin(dot(gic + float3(0.0, 1.0, 1.0), gsd)) * 43758.5453);
-	float ga111 = frac(sin(dot(gic + float3(1.0, 1.0, 1.0), gsd)) * 43758.5453);
-	float gax00 = lerp(ga000, ga100, gfc.x);
-	float gax10 = lerp(ga010, ga110, gfc.x);
-	float gax01 = lerp(ga001, ga101, gfc.x);
-	float gax11 = lerp(ga011, ga111, gfc.x);
-	float gaxy0 = lerp(gax00, gax10, gfc.y);
-	float gaxy1 = lerp(gax01, gax11, gfc.y);
-	gsum += gamp * lerp(gaxy0, gaxy1, gfc.z);
-	gtot += gamp;
-	gamp *= 0.5;
-	gqr = gqr * 2.03 + float3(17.3, 9.1, 3.7);
+	for (int wy = -1; wy <= 1; wy++)
+	{
+		for (int wx = -1; wx <= 1; wx++)
+		{
+			float3 woff = float3(wx, wy, wz);
+			float3 wh = frac(sin(float3(
+				dot(wi + woff, float3(127.1, 311.7, 74.7)),
+				dot(wi + woff, float3(269.5, 183.3, 246.1)),
+				dot(wi + woff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			wF1 = min(wF1, length(woff + wh - wf));
+		}
+	}
 }
-float gran = gsum / max(gtot, 1e-4);
-// тёмные межгранулярные дорожки + контраст из параметра
-float lane = 1.0 - smoothstep(0.18, 0.40, gran);
-float gmod = (1.0 + (gran - 0.5) * 2.0 * GranContrast) * (1.0 - 0.35 * lane);
+float cell1 = 1.0 - smoothstep(0.08, 0.75, wF1);
+float lane1 = smoothstep(0.48, 0.85, wF1);
 
-// — солнечные пятна: низкочастотный шум с порогом —
+float3 yq = wq * 3.17 + float3(19.1, 7.3, 31.7);
+float3 yi = floor(yq);
+float3 yf = frac(yq);
+float yF1 = 8.0;
+for (int yz = -1; yz <= 1; yz++)
+{
+	for (int yy = -1; yy <= 1; yy++)
+	{
+		for (int yx = -1; yx <= 1; yx++)
+		{
+			float3 yoff = float3(yx, yy, yz);
+			float3 yh = frac(sin(float3(
+				dot(yi + yoff, float3(127.1, 311.7, 74.7)),
+				dot(yi + yoff, float3(269.5, 183.3, 246.1)),
+				dot(yi + yoff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			yF1 = min(yF1, length(yoff + yh - yf));
+		}
+	}
+}
+float cell2 = 1.0 - smoothstep(0.05, 0.70, yF1);
+
+float granMix = cell1 * 0.72 + cell2 * 0.42;
+float lane = lane1 * (1.0 - cell1 * 0.5);
+float gmod = (1.0 + (granMix - 0.55) * 1.6 * GranContrast) * (1.0 - 0.45 * lane);
+
+// — активные зоны: низкочастотный пояс → пятна кластерами (группы пятен) —
+float3 aq = rot * 2.1 + float3(5.1, 2.7, 9.9);
+float3 ai = floor(aq);
+float3 af = frac(aq);
+af = af * af * (3.0 - 2.0 * af);
+float3 asd = float3(19.7, 47.3, 91.1);
+float a000 = frac(sin(dot(ai + float3(0.0, 0.0, 0.0), asd)) * 43758.5453);
+float a100 = frac(sin(dot(ai + float3(1.0, 0.0, 0.0), asd)) * 43758.5453);
+float a010 = frac(sin(dot(ai + float3(0.0, 1.0, 0.0), asd)) * 43758.5453);
+float a110 = frac(sin(dot(ai + float3(1.0, 1.0, 0.0), asd)) * 43758.5453);
+float a001 = frac(sin(dot(ai + float3(0.0, 0.0, 1.0), asd)) * 43758.5453);
+float a101 = frac(sin(dot(ai + float3(1.0, 0.0, 1.0), asd)) * 43758.5453);
+float a011 = frac(sin(dot(ai + float3(0.0, 1.0, 1.0), asd)) * 43758.5453);
+float a111 = frac(sin(dot(ai + float3(1.0, 1.0, 1.0), asd)) * 43758.5453);
+float ax00 = lerp(a000, a100, af.x);
+float ax10 = lerp(a010, a110, af.x);
+float ax01 = lerp(a001, a101, af.x);
+float ax11 = lerp(a011, a111, af.x);
+float act = lerp(lerp(ax00, ax10, af.y), lerp(ax01, ax11, af.y), af.z);
+float active = smoothstep(0.50, 0.66, act);
+
+// — солнечные пятна: порог зависит от активности → кластеры —
 float3 sq = rot * 6.5 + float3(31.7, 11.3, 5.9);
 float ssum = 0.0;
 float samp = 0.6;
@@ -154,16 +197,39 @@ for (int so = 0; so < 3; so++)
 	sqr = sqr * 2.11 + float3(7.7, 23.9, 13.1);
 }
 float spotN = ssum / max(stot, 1e-4);
-float umbra = smoothstep(0.66, 0.75, spotN);
-float pen = smoothstep(0.56, 0.66, spotN) * (1.0 - umbra);
-// локальная температура: ядро пятна ~0.65 T_eff
-float Tloc = Temperature * (1.0 - 0.35 * umbra - 0.15 * pen);
-float sb = pow(saturate(Tloc / max(Temperature, 1.0)), 4.0); // Стефан-Больцман
-// в пятнах грануляция подавлена
-gmod = lerp(gmod, 1.0, umbra);
+float thresh = 0.82 - 0.16 * active;
+float umbra = smoothstep(thresh, thresh + 0.04, spotN);
+float pen = smoothstep(thresh - 0.10, thresh, spotN) * (1.0 - umbra);
 
-// — фракулы: яркая сеть вблизи активных зон, контраст растёт к лимбу —
-float fac = smoothstep(0.50, 0.58, spotN) * (1.0 - umbra) * (1.0 - pen) * (0.35 + 0.65 * (1.0 - mu));
+// филаменты полутени: мелкий шум в зоне полутени (референс DKIST)
+float3 fq = rot * 46.0 + float3(Time * 0.01, 0.0, 0.0);
+float3 fi = floor(fq);
+float3 ff = frac(fq);
+ff = ff * ff * (3.0 - 2.0 * ff);
+float3 fsd = float3(71.3, 13.7, 57.1);
+float f000 = frac(sin(dot(fi + float3(0.0, 0.0, 0.0), fsd)) * 43758.5453);
+float f100 = frac(sin(dot(fi + float3(1.0, 0.0, 0.0), fsd)) * 43758.5453);
+float f010 = frac(sin(dot(fi + float3(0.0, 1.0, 0.0), fsd)) * 43758.5453);
+float f110 = frac(sin(dot(fi + float3(1.0, 1.0, 0.0), fsd)) * 43758.5453);
+float f001 = frac(sin(dot(fi + float3(0.0, 0.0, 1.0), fsd)) * 43758.5453);
+float f101 = frac(sin(dot(fi + float3(1.0, 0.0, 1.0), fsd)) * 43758.5453);
+float f011 = frac(sin(dot(fi + float3(0.0, 1.0, 1.0), fsd)) * 43758.5453);
+float f111 = frac(sin(dot(fi + float3(1.0, 1.0, 1.0), fsd)) * 43758.5453);
+float fx00 = lerp(f000, f100, ff.x);
+float fx10 = lerp(f010, f110, ff.x);
+float fx01 = lerp(f001, f101, ff.x);
+float fx11 = lerp(f011, f111, ff.x);
+float fil = lerp(lerp(fx00, fx10, ff.y), lerp(fx01, fx11, ff.y), ff.z);
+float penTex = pen * (0.55 + 0.9 * fil);
+
+// локальная температура: умбра ~0.62 T_eff → Стефан-Больцман
+float Tloc = Temperature * (1.0 - 0.38 * umbra - 0.16 * penTex);
+float sb = pow(saturate(Tloc / max(Temperature, 1.0)), 4.0);
+// в пятнах грануляция гаснет
+gmod = lerp(gmod, 0.9, umbra);
+
+// — фракулы: яркие очаги вблизи активных зон, контраст растёт к лимбу —
+float fac = smoothstep(thresh - 0.14, thresh - 0.05, spotN) * active * (1.0 - umbra) * (0.35 + 0.65 * (1.0 - mu));
 
 // — чёрное тело (аппроксимация Таннера Хелланда), T в кельвинах —
 float bbt = clamp(Tloc, 1000.0, 40000.0) / 100.0;
@@ -197,14 +263,16 @@ else
 	bb.b = saturate((log(bbt - 10.0) * 138.5177312231 - 305.0447927307) / 255.0);
 }
 
-// — квадратичное лимб-затемнение (солнечные коэффициенты) —
+// — квадратичное лимб-затемнение (солнечные коэффициенты, синий гаснет сильнее) —
 float om = 1.0 - mu;
-float3 uL = float3(0.55, 0.62, 0.70);
-float3 vL = float3(0.20, 0.24, 0.28);
+float3 uL = float3(0.58, 0.66, 0.74);
+float3 vL = float3(0.22, 0.26, 0.30);
 float3 limb = saturate(1.0 - uL * om - vL * om * om);
 
 float3 col = bb * gmod * sb * limb;
-col += bb * fac * 0.30;
+col += bb * fac * 0.35;
+// тёплый грейд по референсам SDO (оранжевый диск) + умеренный HDR под bloom
+col *= float3(1.0, 0.86, 0.68) * 1.35;
 return float4(col, 1.0);
 )");
 
@@ -212,7 +280,7 @@ return float4(col, 1.0);
 		Material, TEXT("SunSurface"), SurfaceHLSL,
 		{
 			TEXT("WorldPosition"), TEXT("WorldNormal"), TEXT("SunCenter"),
-			TEXT("CameraVector"), TEXT("Time"), TEXT("Temperature"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Temperature"),
 			TEXT("GranScale"), TEXT("GranContrast"), TEXT("RotationSpeed")
 		},
 		FVector2D(0, 0),
@@ -221,16 +289,16 @@ return float4(col, 1.0);
 
 	if (SurfaceNode)
 	{
-		// Inputs[1..N]: нулевой индекс занимает дефолтный вход ноды
-		SurfaceNode->Inputs[1].Input.Expression = WorldPos;
-		SurfaceNode->Inputs[2].Input.Expression = VertexNormal;
-		SurfaceNode->Inputs[3].Input.Expression = SunCenter;
-		SurfaceNode->Inputs[4].Input.Expression = CameraVec;
-		SurfaceNode->Inputs[5].Input.Expression = TimeParam;
-		SurfaceNode->Inputs[6].Input.Expression = TempParam;
-		SurfaceNode->Inputs[7].Input.Expression = GranScaleParam;
-		SurfaceNode->Inputs[8].Input.Expression = GranContrastParam;
-		SurfaceNode->Inputs[9].Input.Expression = RotationParam;
+		// Inputs[0..N-1] — детерминированная индексация (см. AddCustomNode)
+		SurfaceNode->Inputs[0].Input.Expression = WorldPos;
+		SurfaceNode->Inputs[1].Input.Expression = VertexNormal;
+		SurfaceNode->Inputs[2].Input.Expression = SunCenter;
+		SurfaceNode->Inputs[3].Input.Expression = CameraPosParam;
+		SurfaceNode->Inputs[4].Input.Expression = TimeParam;
+		SurfaceNode->Inputs[5].Input.Expression = TempParam;
+		SurfaceNode->Inputs[6].Input.Expression = GranScaleParam;
+		SurfaceNode->Inputs[7].Input.Expression = GranContrastParam;
+		SurfaceNode->Inputs[8].Input.Expression = RotationParam;
 	}
 
 #if WITH_EDITOR
@@ -241,7 +309,7 @@ return float4(col, 1.0);
 
 void URealisticSunMaterialGenerator::BuildCoronaMaterialGraph(UMaterial* Material, bool bVulkanTarget)
 {
-	// Корона: аддитивное свечение на оболочке 1.5 R (масштаб меша — HellionActor::SetupVisual).
+	// Корона: аддитивное свечение, окклюзия фотосферой работает изнутри и снаружи.
 	if (!Material) return;
 
 	Material->BlendMode = BLEND_Additive;
@@ -252,34 +320,56 @@ void URealisticSunMaterialGenerator::BuildCoronaMaterialGraph(UMaterial* Materia
 	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
 	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
 	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
-	UMaterialExpressionCameraVectorWS* CameraVec = MakeExpr<UMaterialExpressionCameraVectorWS>(Material, FVector2D(-600, 60));
 
-	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("CoronaIntensity"), 1.0f, FVector2D(-600, 180), TEXT("Corona"));
-	UMaterialExpressionScalarParameter* ExtentParam = AddScalarParameter(Material, TEXT("CoronaExtent"), 2.5f, FVector2D(-600, 300), TEXT("Corona"));
-	UMaterialExpressionScalarParameter* CoronaTempParam = AddScalarParameter(Material, TEXT("CoronaTemperature"), 2000000.0f, FVector2D(-600, 420), TEXT("Corona"));
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
+	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("CoronaIntensity"), 1.0f, FVector2D(-600, 300), TEXT("Corona"));
+	UMaterialExpressionScalarParameter* ExtentParam = AddScalarParameter(Material, TEXT("CoronaExtent"), 2.5f, FVector2D(-600, 420), TEXT("Corona"));
+	UMaterialExpressionScalarParameter* CoronaTempParam = AddScalarParameter(Material, TEXT("CoronaTemperature"), 2000000.0f, FVector2D(-600, 540), TEXT("Corona"));
 
 	FString CoronaHLSL = TEXT(R"(
-// Корона: оболочка меша — 1.5 R☉ (масштаб зашит в HellionActor), лимб диска на proj = 1/1.5.
+// Корона: стримеры + радиальные нити, окклюзия фотосферой, режим изнутри
+// оболочки (пролёт планеты) обработан — без артефактов обратной стороны меша.
 float3 rel = WorldPosition - SunCenter;
-float3 rd = normalize(rel + float3(1e-5, 0.0, 0.0));
-float3 ViewDir = normalize(CameraVector);
-float mu = clamp(dot(rd, ViewDir), -1.0, 1.0);
-float proj = sqrt(max(0.0, 1.0 - mu * mu));   // 0 — по оси взгляда, 1 — силуэт оболочки
+float r = length(rel);
+float3 rd = rel / max(r, 1e-5);
+float3 toCam = CameraPos - WorldPosition;
+float camDist = length(toCam);
+float3 ViewDir = toCam / max(camDist, 1e-5);
+float mu = dot(rd, ViewDir);
+float rn = r / max(SunRadius, 1.0);
+float projR = rn * sqrt(max(0.0, 1.0 - mu * mu));   // экранный радиус, R☉ (0 — центр, 1 — лимб)
 
-float edge = 0.6667;                          // диск R☉ на проекции оболочки 1.5 R☉
-float t = saturate((proj - edge) / max(1.0 - edge, 1e-3));
-float reach = 2.5 / max(Extent, 0.5);         // Extent управляет крутизной затухания
-float fall = pow(max(1.0 - t, 0.0), 1.2 * reach);
-float inner = smoothstep(edge - 0.02, edge + 0.03, proj);   // мягкий вход от лимба
-float outerFade = 1.0 - smoothstep(0.93, 1.0, proj);        // гасим у силуэта меша
+// закрыт ли пиксель фотосферой: луч камера→пиксель пересекает диск?
+float3 RayDir = -ViewDir;
+float tHit = dot(SunCenter - CameraPos, RayDir);
+float3 rayClosest = CameraPos + RayDir * tHit;
+float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
 
-// структура: лучи-стремена, медленная эволюция во времени
-float3 nq = rd * 5.5 + float3(Time * 0.01, Time * 0.007, -Time * 0.005);
+// камера вне оболочки? (тогда гасим свечение поверх диска; изнутри — не гасим)
+float camR = length(CameraPos - SunCenter) / max(SunRadius, 1.0);
+float outsideCam = saturate((camR - rn) * 4.0 / max(rn, 1.0));
+float diskGuard = 1.0 - outsideCam * (1.0 - smoothstep(0.97, 1.05, projR));
+
+// затухание от лимба наружу и у силуэта меша
+float t = saturate((projR - 1.0) / max(rn - 1.0, 1e-3));
+float reach = 2.5 / max(Extent, 0.5);
+float fall = pow(max(1.0 - t, 0.0), 1.15 * reach);
+float outerFade = 1.0 - smoothstep(0.90, 1.0, projR / max(rn, 1e-3));
+
+// плавное затухание при проходе камеры сквозь оболочку
+float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
+
+// крупные стримеры — шум по направлению (низкая частота, медленный дрейф)
+float3 nq = rd * 3.4 + float3(Time * 0.010, Time * 0.007, -Time * 0.005);
 float nsum = 0.0;
 float namp = 0.55;
 float ntot = 0.0;
 float3 nqr = nq;
-for (int no = 0; no < 3; no++)
+for (int no = 0; no < 2; no++)
 {
 	float3 nic = floor(nqr);
 	float3 nfc = frac(nqr);
@@ -304,27 +394,67 @@ for (int no = 0; no < 3; no++)
 	namp *= 0.5;
 	nqr = nqr * 2.03 + float3(17.3, 9.1, 3.7);
 }
-float stream = 0.55 + 0.9 * (nsum / max(ntot, 1e-4));
+float bigStream = nsum / max(ntot, 1e-4);
 
-// полярные дыры (ось Z — мировая конвенция)
-float polar = 1.0 - 0.45 * smoothstep(0.55, 0.95, abs(rd.z));
+// тонкие радиальные лучи: шум по направлению, перпендикулярному взгляду —
+// постоянен вдоль экранного луча → радиальные нити без швов и стыков
+float3 pr = rd - ViewDir * mu;
+float3 prN = normalize(pr + float3(1e-5, 1e-5, 1e-5));
+float3 yq = prN * 8.0 + float3(0.0, 0.0, Time * 0.06);
+float ysum = 0.0;
+float yamp = 0.6;
+float ytot = 0.0;
+float3 yqr = yq;
+for (int yo = 0; yo < 2; yo++)
+{
+	float3 yic = floor(yqr);
+	float3 yfc = frac(yqr);
+	yfc = yfc * yfc * (3.0 - 2.0 * yfc);
+	float3 ysd = float3(41.3, 17.9, 63.7);
+	float ya000 = frac(sin(dot(yic + float3(0.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya100 = frac(sin(dot(yic + float3(1.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya010 = frac(sin(dot(yic + float3(0.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya110 = frac(sin(dot(yic + float3(1.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya001 = frac(sin(dot(yic + float3(0.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya101 = frac(sin(dot(yic + float3(1.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya011 = frac(sin(dot(yic + float3(0.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float ya111 = frac(sin(dot(yic + float3(1.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float yax00 = lerp(ya000, ya100, yfc.x);
+	float yax10 = lerp(ya010, ya110, yfc.x);
+	float yax01 = lerp(ya001, ya101, yfc.x);
+	float yax11 = lerp(ya011, ya111, yfc.x);
+	float yaxy0 = lerp(yax00, yax10, yfc.y);
+	float yaxy1 = lerp(yax01, yax11, yfc.y);
+	ysum += yamp * lerp(yaxy0, yaxy1, yfc.z);
+	ytot += yamp;
+	yamp *= 0.5;
+	yqr = yqr * 2.11 + float3(7.7, 23.9, 13.1);
+}
+float fineRay = ysum / max(ytot, 1e-4);
 
-float bri = fall * inner * outerFade * stream * polar * Intensity;
+float stream = 0.42 + 0.85 * bigStream * (0.5 + 0.8 * fineRay);
+
+// полярные дыры: у полюсов структура короче (ось Z — мировая конвенция)
+float polar = 1.0 - 0.42 * smoothstep(0.45, 0.92, abs(rd.z));
+
+float bri = fall * outerFade * diskGuard * stream * polar * nearFade * Intensity;
+bri *= 1.0 - occluded;
 
 // цвет: у лимба белая K-корона, наружу теплее — F-корона (пыль)
-float3 col = lerp(float3(0.97, 0.98, 1.0), float3(1.0, 0.93, 0.84), t);
+float3 col = lerp(float3(0.98, 0.99, 1.0), float3(1.0, 0.93, 0.85), saturate(t * 1.2));
 // высокая температура короны → лёгкий голубоватый оттенок
 float hot = saturate(log2(max(CoronaTemperature, 1.0) / 5778.0) / 18.0);
-col = lerp(col, col * float3(0.93, 0.97, 1.06), hot * 0.5);
+col = lerp(col, col * float3(0.94, 0.97, 1.05), hot * 0.5);
 
-return float4(col * bri, 1.0);
+return float4(col * bri * 1.2, 1.0);
 )");
 
 	UMaterialExpressionCustom* CoronaNode = AddCustomNode(
 		Material, TEXT("SunCorona"), CoronaHLSL,
 		{
-			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("CameraVector"),
-			TEXT("Time"), TEXT("Intensity"), TEXT("Extent"), TEXT("CoronaTemperature")
+			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity"),
+			TEXT("Extent"), TEXT("CoronaTemperature")
 		},
 		FVector2D(0, 0),
 		3 // CMOT_Float4
@@ -332,9 +462,10 @@ return float4(col * bri, 1.0);
 
 	if (CoronaNode)
 	{
-		CoronaNode->Inputs[1].Input.Expression = WorldPos;
-		CoronaNode->Inputs[2].Input.Expression = SunCenter;
-		CoronaNode->Inputs[3].Input.Expression = CameraVec;
+		CoronaNode->Inputs[0].Input.Expression = WorldPos;
+		CoronaNode->Inputs[1].Input.Expression = SunCenter;
+		CoronaNode->Inputs[2].Input.Expression = SunRadiusParam;
+		CoronaNode->Inputs[3].Input.Expression = CameraPosParam;
 		CoronaNode->Inputs[4].Input.Expression = TimeParam;
 		CoronaNode->Inputs[5].Input.Expression = IntensityParam;
 		CoronaNode->Inputs[6].Input.Expression = ExtentParam;
@@ -351,7 +482,7 @@ return float4(col * bri, 1.0);
 
 void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraph(UMaterial* Material, bool bVulkanTarget)
 {
-	// Хромосфера: аддитивное свечение на оболочке 1.05 R (масштаб меша — HellionActor::SetupVisual).
+	// Хромосфера: рваное H-альфа кольцо у лимба + спикулы, аддитивно.
 	if (!Material) return;
 
 	Material->BlendMode = BLEND_Additive;
@@ -362,22 +493,34 @@ void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraph(UMaterial* M
 	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
 	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
 	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
-	UMaterialExpressionCameraVectorWS* CameraVec = MakeExpr<UMaterialExpressionCameraVectorWS>(Material, FVector2D(-600, 60));
 
-	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("ChromosphereIntensity"), 0.5f, FVector2D(-600, 180), TEXT("Chromosphere"));
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
+	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("ChromosphereIntensity"), 0.8f, FVector2D(-600, 300), TEXT("Chromosphere"));
 
 	FString ChromosphereHLSL = TEXT(R"(
-// Хромосфера: оболочка меша — 1.05 R☉, лимб диска на proj = 1/1.05.
+// Хромосфера: H-альфа кольцо на лимбе (projR = 1) с рваным краем спикул,
+// работает и изнутри оболочки (пролёт планеты).
 float3 rel = WorldPosition - SunCenter;
-float3 rd = normalize(rel + float3(1e-5, 0.0, 0.0));
-float3 ViewDir = normalize(CameraVector);
-float mu = clamp(dot(rd, ViewDir), -1.0, 1.0);
-float proj = sqrt(max(0.0, 1.0 - mu * mu));
+float r = length(rel);
+float3 rd = rel / max(r, 1e-5);
+float3 toCam = CameraPos - WorldPosition;
+float camDist = length(toCam);
+float3 ViewDir = toCam / max(camDist, 1e-5);
+float mu = dot(rd, ViewDir);
+float rn = r / max(SunRadius, 1.0);
+float projR = rn * sqrt(max(0.0, 1.0 - mu * mu));
 
-float edge = 0.9524;   // лимб диска R☉ на проекции оболочки 1.05 R☉
-// узкое кольцо у лимба + слабая вуаль над диском (H-альфа видна и по диску)
-float ring = smoothstep(edge - 0.055, edge, proj) * (1.0 - smoothstep(edge, 0.995, proj));
-float veil = (1.0 - smoothstep(0.55, edge, proj)) * 0.12;
+// окклюзия фотосферой (дальняя сторона оболочки за диском)
+float3 RayDir = -ViewDir;
+float tHit = dot(SunCenter - CameraPos, RayDir);
+float3 rayClosest = CameraPos + RayDir * tHit;
+float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
+
+float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
 
 // спикулы: мелкая угловая структура с быстрой эволюцией
 float3 mq = rd * 85.0 + float3(Time * 0.06, Time * 0.05, -Time * 0.04);
@@ -411,20 +554,28 @@ for (int mo = 0; mo < 2; mo++)
 	mqr = mqr * 2.07 + float3(11.7, 5.3, 7.1);
 }
 float spic = msum / max(mtot, 1e-4);
-float spMod = 0.65 + 0.8 * spic;
 
-float bri = (ring * spMod + veil * spMod * 0.5) * Intensity;
+// кольцо у лимба: гаусс по projR со сдвигом от спикул → рваный край (SDO)
+float ringX = (projR - 1.0 + (spic - 0.5) * 0.035) * 9.0;
+float ring = exp(-ringX * ringX);
+// тонкая вуаль над диском (H-альфа видна и по диску)
+float veil = (1.0 - smoothstep(0.45, 0.97, projR)) * 0.14;
+
+float spMod = 0.6 + 0.85 * spic;
+float bri = (ring * spMod + veil * (0.5 + 0.5 * spic)) * Intensity * nearFade;
+bri *= 1.0 - occluded;
 
 // H-альфа 656 нм: глубокий красный, в ярких ядрах — оранжевый
-float3 col = lerp(float3(1.0, 0.14, 0.09), float3(1.0, 0.45, 0.25), saturate(ring * spic * 1.4));
+float3 col = lerp(float3(1.0, 0.14, 0.09), float3(1.0, 0.5, 0.28), saturate(ring * spic * 1.5));
+col *= 1.25; // HDR под bloom
 return float4(col * bri, 1.0);
 )");
 
 	UMaterialExpressionCustom* ChromosphereNode = AddCustomNode(
 		Material, TEXT("SunChromosphere"), ChromosphereHLSL,
 		{
-			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("CameraVector"),
-			TEXT("Time"), TEXT("Intensity")
+			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity")
 		},
 		FVector2D(0, 0),
 		3 // CMOT_Float4
@@ -432,9 +583,10 @@ return float4(col * bri, 1.0);
 
 	if (ChromosphereNode)
 	{
-		ChromosphereNode->Inputs[1].Input.Expression = WorldPos;
-		ChromosphereNode->Inputs[2].Input.Expression = SunCenter;
-		ChromosphereNode->Inputs[3].Input.Expression = CameraVec;
+		ChromosphereNode->Inputs[0].Input.Expression = WorldPos;
+		ChromosphereNode->Inputs[1].Input.Expression = SunCenter;
+		ChromosphereNode->Inputs[2].Input.Expression = SunRadiusParam;
+		ChromosphereNode->Inputs[3].Input.Expression = CameraPosParam;
 		ChromosphereNode->Inputs[4].Input.Expression = TimeParam;
 		ChromosphereNode->Inputs[5].Input.Expression = IntensityParam;
 	}
@@ -448,7 +600,7 @@ return float4(col * bri, 1.0);
 
 void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Material, bool bVulkanTarget)
 {
-	// Протуберанцы: аддитивное свечение, видны только вне диска (против тёмного неба).
+	// Протуберанцы: аддитивные радиальные нити вне диска (оболочка ~1.4 R).
 	if (!Material) return;
 
 	Material->BlendMode = BLEND_Additive;
@@ -459,25 +611,36 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Mat
 	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
 	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
 	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
-	UMaterialExpressionCameraVectorWS* CameraVec = MakeExpr<UMaterialExpressionCameraVectorWS>(Material, FVector2D(-600, 60));
 
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
 	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("ProminenceIntensity"), 1.0f, FVector2D(-600, 300), TEXT("Prominence"));
 
 	FString ProminenceHLSL = TEXT(R"(
-// Протуберанцы: видны только вне диска, H-альфа нити с медленной эволюцией.
+// Протуберанцы: кластеры очагов с радиальными нитями, видны только вне диска.
 float3 rel = WorldPosition - SunCenter;
 float r = length(rel);
 float3 rd = rel / max(r, 1e-5);
-float3 ViewDir = normalize(CameraVector);
-float mu = clamp(dot(rd, ViewDir), -1.0, 1.0);
-float rn = r / max(SunRadius, 1.0);           // высота в радиусах солнца
-float proj = rn * sqrt(max(0.0, 1.0 - mu * mu));   // экранный радиус, R☉
+float3 toCam = CameraPos - WorldPosition;
+float camDist = length(toCam);
+float3 ViewDir = toCam / max(camDist, 1e-5);
+float mu = dot(rd, ViewDir);
+float rn = r / max(SunRadius, 1.0);
+float projR = rn * sqrt(max(0.0, 1.0 - mu * mu));
 
-float outside = smoothstep(1.0, 1.1, proj);   // против тёмного неба — иначе не видно
-float height = 1.0 - smoothstep(1.45, 1.9, rn);   // затухание к верхушке
+float3 RayDir = -ViewDir;
+float tHit = dot(SunCenter - CameraPos, RayDir);
+float3 rayClosest = CameraPos + RayDir * tHit;
+float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
 
-// редкие очаги: пороговый шум по направлению с дрейфом
-float3 cq = rd * 6.0 + float3(Time * 0.02, -Time * 0.015, Time * 0.01);
+float outside = smoothstep(1.0, 1.08, projR);        // против тёмного неба
+float height = 1.0 - smoothstep(1.42, 1.85, rn);     // затухание к верхушке
+float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
+
+// очаги: крупный шум по направлению (кластеры у активных долгот)
+float3 cq = rd * 5.0 + float3(Time * 0.02, -Time * 0.015, Time * 0.01);
 float csum = 0.0;
 float camp = 0.55;
 float ctot = 0.0;
@@ -509,31 +672,48 @@ for (int co = 0; co < 3; co++)
 }
 float clump = csum / max(ctot, 1e-4);
 
-// мелкие нити: одна октава высокой частоты
-float3 dq = rd * 28.0 + float3(3.3, 19.1, 41.7);
-float3 dic = floor(dq);
-float3 dfc = frac(dq);
-dfc = dfc * dfc * (3.0 - 2.0 * dfc);
-float3 dsd = float3(71.3, 13.7, 57.1);
-float da000 = frac(sin(dot(dic + float3(0.0, 0.0, 0.0), dsd)) * 43758.5453);
-float da100 = frac(sin(dot(dic + float3(1.0, 0.0, 0.0), dsd)) * 43758.5453);
-float da010 = frac(sin(dot(dic + float3(0.0, 1.0, 0.0), dsd)) * 43758.5453);
-float da110 = frac(sin(dot(dic + float3(1.0, 1.0, 0.0), dsd)) * 43758.5453);
-float da001 = frac(sin(dot(dic + float3(0.0, 0.0, 1.0), dsd)) * 43758.5453);
-float da101 = frac(sin(dot(dic + float3(1.0, 0.0, 1.0), dsd)) * 43758.5453);
-float da011 = frac(sin(dot(dic + float3(0.0, 1.0, 1.0), dsd)) * 43758.5453);
-float da111 = frac(sin(dot(dic + float3(1.0, 1.0, 1.0), dsd)) * 43758.5453);
-float dax00 = lerp(da000, da100, dfc.x);
-float dax10 = lerp(da010, da110, dfc.x);
-float dax01 = lerp(da001, da101, dfc.x);
-float dax11 = lerp(da011, da111, dfc.x);
-float detail = lerp(lerp(dax00, dax10, dfc.y), lerp(dax01, dax11, dfc.y), dfc.z);
+// радиальные нити: шум по направлению ⊥ взгляду — постоянен вдоль луча
+float3 pr = rd - ViewDir * mu;
+float3 prN = normalize(pr + float3(1e-5, 1e-5, 1e-5));
+float3 yq = prN * 15.0 + float3(0.0, 0.0, Time * 0.05);
+float ysum = 0.0;
+float yamp = 0.6;
+float ytot = 0.0;
+float3 yqr = yq;
+for (int yo = 0; yo < 2; yo++)
+{
+	float3 yic = floor(yqr);
+	float3 yfc = frac(yqr);
+	yfc = yfc * yfc * (3.0 - 2.0 * yfc);
+	float3 ysd = float3(71.3, 13.7, 57.1);
+	float ya000 = frac(sin(dot(yic + float3(0.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya100 = frac(sin(dot(yic + float3(1.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya010 = frac(sin(dot(yic + float3(0.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya110 = frac(sin(dot(yic + float3(1.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya001 = frac(sin(dot(yic + float3(0.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya101 = frac(sin(dot(yic + float3(1.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya011 = frac(sin(dot(yic + float3(0.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float ya111 = frac(sin(dot(yic + float3(1.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float yax00 = lerp(ya000, ya100, yfc.x);
+	float yax10 = lerp(ya010, ya110, yfc.x);
+	float yax01 = lerp(ya001, ya101, yfc.x);
+	float yax11 = lerp(ya011, ya111, yfc.x);
+	float yaxy0 = lerp(yax00, yax10, yfc.y);
+	float yaxy1 = lerp(yax01, yax11, yfc.y);
+	ysum += yamp * lerp(yaxy0, yaxy1, yfc.z);
+	ytot += yamp;
+	yamp *= 0.5;
+	yqr = yqr * 2.07 + float3(11.7, 5.3, 7.1);
+}
+float strand = ysum / max(ytot, 1e-4);
 
-float shape = smoothstep(0.55, 0.78, clump) * (0.45 + 0.55 * detail);
-float bri = shape * outside * height * 0.9;
+float shape = smoothstep(0.56, 0.74, clump) * (0.30 + 1.1 * strand);
+float bri = shape * outside * height * nearFade * Intensity;
+bri *= 1.0 - occluded;
 
 // H-альфа: красные нити, яркие сердцевины — розово-оранжевые
-float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.6));
+float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.4));
+col *= 1.3; // HDR под bloom
 return float4(col * bri, 1.0);
 )");
 
@@ -541,7 +721,7 @@ return float4(col * bri, 1.0);
 		Material, TEXT("SunProminence"), ProminenceHLSL,
 		{
 			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
-			TEXT("CameraVector"), TEXT("Time")
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity")
 		},
 		FVector2D(0, 0),
 		3 // CMOT_Float4
@@ -549,11 +729,12 @@ return float4(col * bri, 1.0);
 
 	if (ProminenceNode)
 	{
-		ProminenceNode->Inputs[1].Input.Expression = WorldPos;
-		ProminenceNode->Inputs[2].Input.Expression = SunCenter;
-		ProminenceNode->Inputs[3].Input.Expression = SunRadiusParam;
-		ProminenceNode->Inputs[4].Input.Expression = CameraVec;
-		ProminenceNode->Inputs[5].Input.Expression = TimeParam;
+		ProminenceNode->Inputs[0].Input.Expression = WorldPos;
+		ProminenceNode->Inputs[1].Input.Expression = SunCenter;
+		ProminenceNode->Inputs[2].Input.Expression = SunRadiusParam;
+		ProminenceNode->Inputs[3].Input.Expression = CameraPosParam;
+		ProminenceNode->Inputs[4].Input.Expression = TimeParam;
+		ProminenceNode->Inputs[5].Input.Expression = IntensityParam;
 	}
 
 #if WITH_EDITOR
@@ -566,8 +747,9 @@ return float4(col * bri, 1.0);
 void URealisticSunMaterialGenerator::BuildOpticalEffectsMaterialGraph(UMaterial* Material, bool bVulkanTarget)
 {
 	// Пост-процесс: гало, лучи диафрагмы, гости объектива.
-	// Назначение: PostProcessVolume → Material = PP_SolarOpticalEffects (blendable).
-	// SunScreenPos — экранная позиция солнца (задаётся из кода), по умолчанию центр.
+	// ВАЖНО (SM6): в PostProcess-домене SceneColor недоступен — только
+	// SceneTexture = PostProcessInput0 (иначе ошибка "Only 'surface' domain...").
+	// Назначение: PostProcessVolume (unbound, спавнит StarVisual) → blendable.
 	if (!Material) return;
 
 	Material->MaterialDomain = EMaterialDomain::MD_PostProcess;
@@ -579,7 +761,7 @@ void URealisticSunMaterialGenerator::BuildOpticalEffectsMaterialGraph(UMaterial*
 	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
 
 	UMaterialExpressionSceneTexture* SceneTex = MakeExpr<UMaterialExpressionSceneTexture>(Material, FVector2D(-600, -180));
-	SceneTex->SceneTextureId = PPI_SceneColor;
+	SceneTex->SceneTextureId = PPI_PostProcessInput0; // ← обязателен для PostProcess-домена
 
 	UMaterialExpressionTextureCoordinate* TexCoord = MakeExpr<UMaterialExpressionTextureCoordinate>(Material, FVector2D(-600, -60));
 
@@ -647,12 +829,12 @@ return float4(SceneColor.rgb + flare, 1.0);
 
 	if (OpticalNode)
 	{
-		OpticalNode->Inputs[1].Input.Expression = SceneTex;
-		OpticalNode->Inputs[2].Input.Expression = TexCoord;
-		OpticalNode->Inputs[3].Input.Expression = SunScreenPosParam;
-		OpticalNode->Inputs[4].Input.Expression = ViewSize;
-		OpticalNode->Inputs[5].Input.Expression = TimeParam;
-		OpticalNode->Inputs[6].Input.Expression = GodRayIntensity;
+		OpticalNode->Inputs[0].Input.Expression = SceneTex;
+		OpticalNode->Inputs[1].Input.Expression = TexCoord;
+		OpticalNode->Inputs[2].Input.Expression = SunScreenPosParam;
+		OpticalNode->Inputs[3].Input.Expression = ViewSize;
+		OpticalNode->Inputs[4].Input.Expression = TimeParam;
+		OpticalNode->Inputs[5].Input.Expression = GodRayIntensity;
 	}
 
 #if WITH_EDITOR

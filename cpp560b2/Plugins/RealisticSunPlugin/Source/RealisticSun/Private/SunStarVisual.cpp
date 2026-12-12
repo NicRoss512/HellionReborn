@@ -1,0 +1,242 @@
+// SunStarVisual.cpp
+// Визуал звезды: 4 оболочки + MID + PointLight + PostProcessVolume.
+// Подробности и обоснование масштабов — в SunStarVisual.h и SunMaterialGraphBuilders.cpp.
+
+#include "SunStarVisual.h"
+
+#include "RealisticSunMaterialGenerator.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Engine/Scene.h"                   // FWeightedBlendable (Settings.WeightedBlendables)
+#include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+
+USunStarVisualComponent::USunStarVisualComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+}
+
+UStaticMeshComponent* USunStarVisualComponent::MakeShell(USceneComponent* Parent, const TCHAR* Name, float ShellScale)
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || !Parent)
+	{
+		return nullptr;
+	}
+
+	UStaticMeshComponent* Shell = NewObject<UStaticMeshComponent>(Owner, Name);
+	Shell->SetupAttachment(Parent);
+	Shell->SetMobility(EComponentMobility::Movable);
+	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Свет стоит внутри непрозрачной оболочки — тени от структуры звезды выключены.
+	Shell->SetCastShadow(false);
+	Shell->SetHiddenInGame(false);
+
+	static const UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EngineMeshes/Sphere.Sphere"));
+	if (SphereMesh)
+	{
+		Shell->SetStaticMesh(SphereMesh);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("SunStarVisual: failed to load /Engine/EngineMeshes/Sphere"));
+	}
+
+	// Базовая сфера движка имеет радиус 50 UU.
+	Shell->SetRelativeScale3D(FVector(ShellScale));
+	Shell->RegisterComponent();
+	return Shell;
+}
+
+UMaterialInstanceDynamic* USunStarVisualComponent::MakeMID(UMaterialInterface* BaseMaterial)
+{
+	if (!BaseMaterial || !GetOwner())
+	{
+		return nullptr;
+	}
+	return UMaterialInstanceDynamic::Create(BaseMaterial, GetOwner());
+}
+
+void USunStarVisualComponent::SetCameraParam(const FVector& CamLocation)
+{
+	const FLinearColor CamCol((float)CamLocation.X, (float)CamLocation.Y, (float)CamLocation.Z, 0.0f);
+	if (SurfaceMID)      SurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (ChromosphereMID) ChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (ProminenceMID)   ProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (CoronaMID)       CoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+}
+
+void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarVisualConfig& InConfig)
+{
+	if (bBuilt)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SunStarVisual: BuildStar called twice, ignoring"));
+		return;
+	}
+	AActor* Owner = GetOwner();
+	if (!Owner || !Parent)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SunStarVisual: BuildStar failed — no owner/parent"));
+		return;
+	}
+
+	Config = InConfig;
+	bBuilt = true;
+
+	// Базовая сфера движка радиусом 50 UU.
+	const float UnitScale = Config.SunRadiusUU / 50.0f;
+
+	// ---- оболочки (снизу вверх: фотосфера → хромосфера → протуберанцы → корона) ----
+	SurfaceMesh      = MakeShell(Parent, TEXT("SunSurfaceMesh"), UnitScale);
+	ChromosphereMesh = MakeShell(Parent, TEXT("SunChromosphereMesh"), UnitScale * Config.ChromosphereShellScale);
+	ProminenceMesh   = MakeShell(Parent, TEXT("SunProminenceMesh"), UnitScale * Config.ProminenceShellScale);
+	CoronaMesh       = MakeShell(Parent, TEXT("SunCoronaMesh"), UnitScale * Config.CoronaShellScale);
+
+	// ---- материалы: в редакторе генерируются, в игре загружаются из ассетов ----
+	const FString& Path = Config.MaterialPackagePath;
+	SurfaceMID      = MakeMID(URealisticSunMaterialGenerator::GenerateSurfaceMaterial(Path));
+	ChromosphereMID = MakeMID(URealisticSunMaterialGenerator::GenerateChromosphereMaterial(Path));
+	ProminenceMID   = MakeMID(URealisticSunMaterialGenerator::GenerateProminenceMaterial(Path));
+	CoronaMID       = MakeMID(URealisticSunMaterialGenerator::GenerateCoronaMaterial(Path));
+	OpticalMID      = MakeMID(URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterial(Path));
+
+	if (SurfaceMesh && SurfaceMID)           SurfaceMesh->SetMaterial(0, SurfaceMID);
+	if (ChromosphereMesh && ChromosphereMID) ChromosphereMesh->SetMaterial(0, ChromosphereMID);
+	if (ProminenceMesh && ProminenceMID)     ProminenceMesh->SetMaterial(0, ProminenceMID);
+	if (CoronaMesh && CoronaMID)             CoronaMesh->SetMaterial(0, CoronaMID);
+
+	if (!SurfaceMID)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SunStarVisual: surface material unavailable (path=%s) — star will use default material"), *Path);
+	}
+
+	// ---- параметры материалов (имена обязаны совпадать с графами плагина) ----
+	if (SurfaceMID)
+	{
+		SurfaceMID->SetScalarParameterValue(TEXT("SurfaceTemperature"), Config.SurfaceTemperature);
+		SurfaceMID->SetScalarParameterValue(TEXT("RotationSpeed"), Config.RotationSpeedDegPerSec);
+		SurfaceMID->SetScalarParameterValue(TEXT("GranulationScale"), Config.GranulationScale);
+		SurfaceMID->SetScalarParameterValue(TEXT("GranulationContrast"), Config.GranulationContrast);
+	}
+	if (CoronaMID)
+	{
+		CoronaMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		CoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), Config.CoronaIntensity);
+		CoronaMID->SetScalarParameterValue(TEXT("CoronaExtent"), Config.CoronaExtent);
+		CoronaMID->SetScalarParameterValue(TEXT("CoronaTemperature"), Config.CoronaTemperature);
+	}
+	if (ChromosphereMID)
+	{
+		ChromosphereMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		ChromosphereMID->SetScalarParameterValue(TEXT("ChromosphereIntensity"), Config.ChromosphereIntensity);
+	}
+	if (ProminenceMID)
+	{
+		ProminenceMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		ProminenceMID->SetScalarParameterValue(TEXT("ProminenceIntensity"), Config.ProminenceIntensity);
+	}
+	if (OpticalMID)
+	{
+		OpticalMID->SetScalarParameterValue(TEXT("GodRayIntensity"), Config.GodRayIntensity);
+	}
+
+	// ---- PointLight в центре звезды (значения по умолчанию подобраны под последнюю планету) ----
+	if (Config.bEnablePointLight)
+	{
+		SunLight = NewObject<UPointLightComponent>(Owner, TEXT("SunCenterLight"));
+		SunLight->SetupAttachment(Parent);
+		SunLight->SetMobility(EComponentMobility::Movable);
+		SunLight->SetIntensity(Config.LightIntensity);
+		SunLight->SetAttenuationRadius(Config.LightAttenuationRadius);
+		SunLight->SetLightColor(Config.LightColor);
+		SunLight->SetCastShadows(Config.bLightCastShadows);
+		SunLight->SetRelativeLocation(FVector::ZeroVector);
+		SunLight->RegisterComponent();
+	}
+
+	// ---- PostProcessVolume (unbound) с оптическими эффектами ----
+	if (Config.bEnablePostProcess && OpticalMID)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = Owner;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		PPVolume = GetWorld()->SpawnActor<APostProcessVolume>(
+			Owner->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+		if (PPVolume)
+		{
+			PPVolume->bUnbound = true;
+			PPVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, OpticalMID));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("SunStarVisual: failed to spawn PostProcessVolume"));
+		}
+	}
+
+	// ---- стартовая позиция камеры в материалы ----
+	if (UWorld* World = GetWorld())
+	{
+		if (APlayerCameraManager* PCM = UGameplayStatics::GetPlayerCameraManager(World, 0))
+		{
+			SetCameraParam(PCM->GetCameraLocation());
+		}
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("SunStarVisual: star built — R=%.1f UU, shells x%.2f/x%.2f/x%.2f, light=%s, PP=%s"),
+		Config.SunRadiusUU, Config.ChromosphereShellScale, Config.ProminenceShellScale, Config.CoronaShellScale,
+		SunLight ? TEXT("on") : TEXT("off"), PPVolume ? TEXT("on") : TEXT("off"));
+}
+
+void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (!bBuilt)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// Позиция камеры → viewDir/окклюзия фотосферой во всех материалах.
+	// Именно это делает пролёт планеты сквозь корону корректным (оболочка изнутри).
+	if (APlayerCameraManager* PCM = UGameplayStatics::GetPlayerCameraManager(World, 0))
+	{
+		SetCameraParam(PCM->GetCameraLocation());
+	}
+
+	// Экранная позиция звезды → пост-процесс (гало/лучи следуют за солнцем).
+	if (OpticalMID)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			int32 ViewW = 0;
+			int32 ViewH = 0;
+			PC->GetViewportSize(ViewW, ViewH);
+			const FVector SunWorld = GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+			FVector2D ScreenPos;
+			FLinearColor SunScreen(0.5f, 0.5f, 0.0f, 0.0f);
+			if (ViewW > 0 && ViewH > 0 && PC->ProjectWorldLocationToScreen(SunWorld, ScreenPos, true))
+			{
+				SunScreen = FLinearColor(ScreenPos.X / ViewW, ScreenPos.Y / ViewH, 0.0f, 0.0f);
+			}
+			else
+			{
+				// звезда за камерой — уносим источник эффекта за край экрана
+				SunScreen = FLinearColor(-10.0f, -10.0f, 0.0f, 0.0f);
+			}
+			OpticalMID->SetVectorParameterValue(TEXT("SunScreenPos"), SunScreen);
+		}
+	}
+}

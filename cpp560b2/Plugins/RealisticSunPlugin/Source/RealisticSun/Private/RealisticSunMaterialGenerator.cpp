@@ -242,19 +242,12 @@ UMaterialExpressionCustom* URealisticSunMaterialGenerator::AddCustomNode(
 	CustomNode->Code = HLSLCode;
 	CustomNode->OutputType = static_cast<ECustomMaterialOutputType>(OutputType);
 
-	// UE custom node создаётся с одним дефолтным входом (индекс 0), именованные
-	// входы идут начиная с 1 — во всех Build*MaterialGraph подключения Inputs[1..N].
-	// Гарантируем валидное имя у входа 0: пустое имя сломало бы HLSL-сигнатуру.
-	if (CustomNode->Inputs.Num() == 0)
-	{
-		FCustomInput DefaultInput;
-		DefaultInput.InputName = TEXT("In");
-		CustomNode->Inputs.Add(DefaultInput);
-	}
-	else if (CustomNode->Inputs[0].InputName.IsNone())
-	{
-		CustomNode->Inputs[0].InputName = TEXT("In");
-	}
+	// Детерминированная индексация с 0: сбрасываем любой дефолтный вход, который
+	// UE может создать вместе с нодой, и добавляем именованные входы строго с 0.
+	// Все Build*MaterialGraph подключают Inputs[0..N-1] — НЕ менять без синхронной
+	// правки всех графов. (Именованный плейсхолдер "In" запрещён: SM6 даёт ошибку
+	// "missing input" на несоединённом входе с именем.)
+	CustomNode->Inputs.Reset();
 
 	for (int32 i = 0; i < InputNames.Num(); i++)
 	{
