@@ -40,7 +40,7 @@ UStaticMeshComponent* USunStarVisualComponent::MakeShell(USceneComponent* Parent
 	Shell->SetCastShadow(false);
 	Shell->SetHiddenInGame(false);
 
-	static const UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EngineMeshes/Sphere.Sphere"));
+	static UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EngineMeshes/Sphere.Sphere"));
 	if (SphereMesh)
 	{
 		Shell->SetStaticMesh(SphereMesh);
