@@ -2,6 +2,10 @@
 
 #include "RealisticSunMaterialGenerator.h"
 #include "Materials/Material.h"
+#include "UObject/SavePackage.h"            // UPackage::SavePackage / FSavePackageArgs
+#include "Misc/PackageName.h"               // FPackageName::LongPackageNameToFilename
+#include "AssetRegistry/AssetRegistryModule.h" // FAssetRegistryModule::AssetCreated
+#include "HAL/FileManager.h"                   // IFileManager::Get()
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -975,6 +979,33 @@ UMaterial* URealisticSunMaterialGenerator::CreateMaterialAsset(const FString& Pa
 {
 	FString FullPackagePath = PackagePath + MaterialName;
 
+#if !WITH_EDITOR
+	// В готовой сборке материалы НЕ генерируются: без редактора нет ни обвязки
+	// выражений (WITH_EDITOR), ни компилятора шейдеров. Только загрузка ассета,
+	// который был сгенерирован в редакторе и сварен при паковке.
+	FString FullObjectPath = FullPackagePath + TEXT(".") + MaterialName;
+	if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *FullObjectPath))
+	{
+		if (UMaterial* LoadedMaterial = Cast<UMaterial>(Loaded))
+		{
+			return LoadedMaterial;
+		}
+		UE_LOG(LogTemp, Error, TEXT("Sun asset %s is not a UMaterial"), *FullObjectPath);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("Sun material %s not found in build. Open the editor, press Play once to generate it, then rebuild."), *FullObjectPath);
+	}
+	return nullptr;
+#else
+	// Редактор: если ассет уже существует — убираем его из пакета, чтобы
+	// пересоздать граф с актуальным HLSL из кода (правки подхватятся при Play).
+	FString FullObjectPath = FullPackagePath + TEXT(".") + MaterialName;
+	if (UMaterial* Old = LoadObject<UMaterial>(nullptr, *FullObjectPath))
+	{
+		Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+	}
+
 	UPackage* Package = CreatePackage(*FullPackagePath);
 	if (!Package)
 	{
@@ -991,7 +1022,11 @@ UMaterial* URealisticSunMaterialGenerator::CreateMaterialAsset(const FString& Pa
 
 	Material->SetFlags(RF_Public | RF_Standalone);
 
+	// Без этого уведомления Content Browser не покажет новый ассет.
+	FAssetRegistryModule::AssetCreated(Material);
+
 	return Material;
+#endif
 }
 
 bool URealisticSunMaterialGenerator::SaveMaterialAsset(UMaterial* Material)
@@ -1002,10 +1037,36 @@ bool URealisticSunMaterialGenerator::SaveMaterialAsset(UMaterial* Material)
 #if WITH_EDITOR
 	Material->PreEditChange(nullptr);
 	Material->PostEditChange();
-#endif
-	Material->MarkPackageDirty();
 
+	// Раньше здесь был только MarkPackageDirty — ассет оставался в памяти,
+	// на диск ничего не писалось, поэтому Content/Materials/Sun/ не появлялся,
+	// и в Shipping-сборке нечего было варить (чёрное солнце). Сохраняем явно.
+	UPackage* Package = Material->GetOutermost();
+	FString PackageFileName = FPackageName::LongPackageNameToFilename(
+		Package->GetName(), FPackageName::GetAssetPackageExtension());
+
+	// SavePackage не создаёт родительские папки сам — при первой генерации
+	// Content/Materials/Sun/ ещё может не существовать.
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(PackageFileName), true);
+
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	SaveArgs.SaveFlags = SAVE_NoError;
+
+	if (UPackage::SavePackage(Package, Material, *PackageFileName, SaveArgs))
+	{
+		UE_LOG(LogTemp, Log, TEXT("Saved sun material: %s"), *PackageFileName);
+		return true;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("Failed to save sun material: %s"), *PackageFileName);
+	Material->MarkPackageDirty();
+	return false;
+#else
+	// В готовой сборке сохранять некуда: ассет должен прийти из cook.
+	Material->MarkPackageDirty();
 	return true;
+#endif
 }
 
 // ============================================
@@ -1693,12 +1754,16 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateSurfaceMaterial(cons
 	FString MaterialName = TEXT("M_SunSurface");
 	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
 
+#if WITH_EDITOR
+	// Редактор: собираем граф из актуального HLSL и сохраняем ассет на диск.
+	// В готовой сборке материал уже сварен при паковке — строить заново нельзя.
 	if (Material)
 	{
 		BuildSurfaceMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated surface material: %s%s"), *PackagePath, *MaterialName);
 	}
+#endif
 
 	return Material;
 }
@@ -1708,12 +1773,14 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateCoronaMaterial(const
 	FString MaterialName = TEXT("M_SunCorona");
 	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
 
+#if WITH_EDITOR
 	if (Material)
 	{
 		BuildCoronaMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated corona material: %s%s"), *PackagePath, *MaterialName);
 	}
+#endif
 
 	return Material;
 }
@@ -1723,12 +1790,14 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateChromosphereMaterial
 	FString MaterialName = TEXT("M_SunChromosphere");
 	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
 
+#if WITH_EDITOR
 	if (Material)
 	{
 		BuildChromosphereMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated chromosphere material: %s%s"), *PackagePath, *MaterialName);
 	}
+#endif
 
 	return Material;
 }
@@ -1738,12 +1807,14 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateProminenceMaterial(c
 	FString MaterialName = TEXT("M_SunProminence");
 	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
 
+#if WITH_EDITOR
 	if (Material)
 	{
 		BuildProminenceMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated prominence material: %s%s"), *PackagePath, *MaterialName);
 	}
+#endif
 
 	return Material;
 }
@@ -1753,12 +1824,14 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateOpticalEffectsMateri
 	FString MaterialName = TEXT("PP_SolarOpticalEffects");
 	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
 
+#if WITH_EDITOR
 	if (Material)
 	{
 		BuildOpticalEffectsMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated optical effects material: %s%s"), *PackagePath, *MaterialName);
 	}
+#endif
 
 	return Material;
 }

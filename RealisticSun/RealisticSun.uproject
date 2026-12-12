@@ -5,7 +5,7 @@
 	"Description": "",
 	"Modules": [
 		{
-			"Name": "RealisticSun",
+			"Name": "RealisticSunSandbox",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}

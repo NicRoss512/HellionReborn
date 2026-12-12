@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class RealisticSun : ModuleRules
+public class RealisticSunSandbox : ModuleRules
 {
-	public RealisticSun(ReadOnlyTargetRules Target) : base(Target)
+	public RealisticSunSandbox(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	

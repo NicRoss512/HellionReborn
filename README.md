@@ -125,6 +125,8 @@ ASunActor* sun = USunAPI::SpawnSun(GetWorld(), location, rot, config);
 
 ### Как запустить плагин
 
+> ⚠️ Песочница `RealisticSun/` **не нужна для игры**. У `cpp560b2` своя копия плагина (`Plugins/RealisticSunPlugin`), и материалы солнца генерируются в редакторе **игры** при PIE. Этот проект — отдельная площадка для разработки `ASunActor`/`USunAPI`.
+
 1. Открой `RealisticSun/RealisticSun.uproject` в Unreal Engine Editor **5.6** (нужно собрать модуль при первом открытии — UE предложит).
 2. На карте `NewMap` уже размещён SunActor.
 3. Меняй параметры в инспекторе на `SunSimulation` или дёргай функции из `USunAPI` из Blueprints.
@@ -315,7 +317,7 @@ RK4 — 4-го порядка: локальная ошибка **O(Δt⁵)**, г
 2. Открой `cpp560b2/cpp560b2.uproject` — UE предложит собрать бинарники модулей, соглашайся. В репо уже лежат `libUnrealEditor-cpp560b2.so`, но при изменении исходников нужна пересборка.
 3. Открой карту `Content/NewWorld.umap` (дефолтная).
 4. На сцене должен быть актёр `AStart`. В инспекторе на нём выставь `JsonFileName` в один из существующих пресетов (`SolarSystem_ss.json`, `SolarSystem_h.json`, `SolarSystem_hcb.json`) — дефолтного `SolarSystem.json` в репо нет.
-5. Play (PIE) → планеты стартуют по своим орбитам, ракета — вокруг Bethyr (если он есть в пресете).
+5. Play (PIE) → планеты стартуют по своим орбитам, ракета — вокруг Bethyr (если он есть в пресете). При первом Play генерируются и сохраняются на диск материалы солнца в `Content/Materials/Sun/` (дальше они грузятся оттуда и варятся при паковке в Shipping).
 6. Клавиши управления ракетой/NavCam настраиваются в `Input` и `Enhanced Input`-акшенах.
 
 ### Как пересобрать из исходников под Linux
@@ -381,9 +383,9 @@ RK4 — 4-го порядка: локальная ошибка **O(Δt⁵)**, г
 
 1. Установи **Unreal Engine 5.6**.
 2. Склонируй репозиторий.
-3. Открой нужный `.uproject`:
-   - **`RealisticSun/RealisticSun.uproject`** — разрабатывать шейдеры/плагин солнца,
-   - **`cpp560b2/cpp560b2.uproject`** — запускать симуляцию HellionReborn.
+3. Открой `.uproject`:
+   - **`cpp560b2/cpp560b2.uproject`** — основной проект: симуляция HellionReborn (его и открывай);
+   - `RealisticSun/RealisticSun.uproject` — опциональная песочница для разработки плагина солнца.
 4. Разреши пересборку модулей от имени исходников.
 5. Для плагина — копируй `RealisticSun/Plugins/Plugins/RealisticSun` в `Plugins/` любого другого UE5.6 проекта и активируй в меню Plugins.
 
