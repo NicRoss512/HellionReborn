@@ -4,6 +4,7 @@
 #include "Materials/Material.h"
 #include "UObject/SavePackage.h"            // UPackage::SavePackage / FSavePackageArgs
 #include "Misc/PackageName.h"               // FPackageName::LongPackageNameToFilename
+#include "Misc/Paths.h"                     // FPaths::GetPath
 #include "AssetRegistry/AssetRegistryModule.h" // FAssetRegistryModule::AssetCreated
 #include "HAL/FileManager.h"                   // IFileManager::Get()
 #include "Materials/MaterialExpressionMultiply.h"
