@@ -1507,12 +1507,12 @@ return float4(baseColor, 1.0);
 
     if (SurfaceNode)
     {
-        SurfaceNode->Inputs[0].Input.Expression = WorldPos;
-        SurfaceNode->Inputs[1].Input.Expression = VertexNormal;
-        SurfaceNode->Inputs[2].Input.Expression = TimeParam;
-        SurfaceNode->Inputs[3].Input.Expression = TempParam;
-        SurfaceNode->Inputs[4].Input.Expression = GranScaleParam;
-        SurfaceNode->Inputs[5].Input.Expression = GranContrastParam;
+        SurfaceNode->Inputs[1].Input.Expression = WorldPos;
+        SurfaceNode->Inputs[2].Input.Expression = VertexNormal;
+        SurfaceNode->Inputs[3].Input.Expression = TimeParam;
+        SurfaceNode->Inputs[4].Input.Expression = TempParam;
+        SurfaceNode->Inputs[5].Input.Expression = GranScaleParam;
+        SurfaceNode->Inputs[6].Input.Expression = GranContrastParam;
     }
 
 #if WITH_EDITOR
@@ -1565,12 +1565,12 @@ return float4(corona, 1.0);
 
     if (CoronaNode)
     {
-        CoronaNode->Inputs[0].Input.Expression = WorldPos;
-        CoronaNode->Inputs[1].Input.Expression = SunCenterParam;
-        CoronaNode->Inputs[2].Input.Expression = SunRadiusParam;
-        CoronaNode->Inputs[3].Input.Expression = TimeParam;
-        CoronaNode->Inputs[4].Input.Expression = IntensityParam;
-        CoronaNode->Inputs[5].Input.Expression = ExtentParam;
+        CoronaNode->Inputs[1].Input.Expression = WorldPos;
+        CoronaNode->Inputs[2].Input.Expression = SunCenterParam;
+        CoronaNode->Inputs[3].Input.Expression = SunRadiusParam;
+        CoronaNode->Inputs[4].Input.Expression = TimeParam;
+        CoronaNode->Inputs[5].Input.Expression = IntensityParam;
+        CoronaNode->Inputs[6].Input.Expression = ExtentParam;
     }
 
 #if WITH_EDITOR
@@ -1626,11 +1626,11 @@ return float4(chromosphereColor * Intensity * limbFactor * 2.0, 1.0);
 
     if (ChromosphereNode)
     {
-        ChromosphereNode->Inputs[0].Input.Expression = WorldPos;
-        ChromosphereNode->Inputs[1].Input.Expression = SunCenterParam;
-        ChromosphereNode->Inputs[2].Input.Expression = SunRadiusParam;
-        ChromosphereNode->Inputs[3].Input.Expression = TimeParam;
-        ChromosphereNode->Inputs[4].Input.Expression = IntensityParam;
+        ChromosphereNode->Inputs[1].Input.Expression = WorldPos;
+        ChromosphereNode->Inputs[2].Input.Expression = SunCenterParam;
+        ChromosphereNode->Inputs[3].Input.Expression = SunRadiusParam;
+        ChromosphereNode->Inputs[4].Input.Expression = TimeParam;
+        ChromosphereNode->Inputs[5].Input.Expression = IntensityParam;
     }
 
 #if WITH_EDITOR
@@ -1681,10 +1681,10 @@ return float4(prominenceColor, 1.0);
 
     if (ProminenceNode)
     {
-        ProminenceNode->Inputs[0].Input.Expression = WorldPos;
-        ProminenceNode->Inputs[1].Input.Expression = SunCenterParam;
-        ProminenceNode->Inputs[2].Input.Expression = SunRadiusParam;
-        ProminenceNode->Inputs[3].Input.Expression = TimeParam;
+        ProminenceNode->Inputs[1].Input.Expression = WorldPos;
+        ProminenceNode->Inputs[2].Input.Expression = SunCenterParam;
+        ProminenceNode->Inputs[3].Input.Expression = SunRadiusParam;
+        ProminenceNode->Inputs[4].Input.Expression = TimeParam;
     }
 
 #if WITH_EDITOR
@@ -1721,8 +1721,8 @@ return float4(0, 0, 0, 0);
 
     if (OpticalNode)
     {
-        OpticalNode->Inputs[0].Input.Expression = TimeParam;
-        OpticalNode->Inputs[1].Input.Expression = IntensityParam;
+        OpticalNode->Inputs[1].Input.Expression = TimeParam;
+        OpticalNode->Inputs[2].Input.Expression = IntensityParam;
     }
 
 #if WITH_EDITOR
