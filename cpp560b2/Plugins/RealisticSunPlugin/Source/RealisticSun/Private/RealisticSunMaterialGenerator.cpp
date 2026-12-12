@@ -2,11 +2,9 @@
 
 #include "RealisticSunMaterialGenerator.h"
 #include "Materials/Material.h"
-#include "UObject/SavePackage.h"            // UPackage::SavePackage / FSavePackageArgs
-#include "Misc/PackageName.h"               // FPackageName::LongPackageNameToFilename
+#include "UObject/SavePackage.h"            // UPackage::SavePackage / FSavePackageArgs (SavePackage ниже)
 #include "Misc/Paths.h"                     // FPaths::GetPath
-#include "AssetRegistry/AssetRegistryModule.h" // FAssetRegistryModule::AssetCreated
-#include "HAL/FileManager.h"                   // IFileManager::Get()
+#include "HAL/FileManager.h"                // IFileManager::Get()
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
