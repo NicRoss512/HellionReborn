@@ -4,6 +4,7 @@
 // в центре и PostProcessVolume с оптическими эффектами.
 
 #include "HellionActor.h"
+#include "Components/SceneComponent.h"
 
 AHellionActor::AHellionActor()
 {
