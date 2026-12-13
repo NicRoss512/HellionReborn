@@ -95,7 +95,7 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	const float UnitScale = Config.SunRadiusUU / 50.0f;
 
 	// ---- оболочки (снизу вверх: фотосфера → хромосфера → протуберанцы → корона) ----
-	SurfaceMesh      = MakeShell(Parent, TEXT("SunSurfaceMesh"), UnitScale);
+	SurfaceMesh      = MakeShell(Parent, TEXT("SunSurfaceMesh"), UnitScale * Config.SurfaceShellScale);
 	ChromosphereMesh = MakeShell(Parent, TEXT("SunChromosphereMesh"), UnitScale * Config.ChromosphereShellScale);
 	ProminenceMesh   = MakeShell(Parent, TEXT("SunProminenceMesh"), UnitScale * Config.ProminenceShellScale);
 	CoronaMesh       = MakeShell(Parent, TEXT("SunCoronaMesh"), UnitScale * Config.CoronaShellScale);
@@ -262,8 +262,9 @@ void USunStarVisualComponent::SetMaterialScalar(FName ParamName, float Value)
 	}
 }
 
-void USunStarVisualComponent::SetShellScales(float ChromosphereScale, float ProminenceScale, float CoronaScale)
+void USunStarVisualComponent::SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale)
 {
+	Config.SurfaceShellScale = SurfaceScale;
 	Config.ChromosphereShellScale = ChromosphereScale;
 	Config.ProminenceShellScale = ProminenceScale;
 	Config.CoronaShellScale = CoronaScale;
@@ -272,6 +273,10 @@ void USunStarVisualComponent::SetShellScales(float ChromosphereScale, float Prom
 	if (R <= 0.0)
 	{
 		return;
+	}
+	if (SurfaceMesh)
+	{
+		SurfaceMesh->SetRelativeScale3D(FVector(SurfaceScale * R / 50.0));
 	}
 	if (ChromosphereMesh)
 	{

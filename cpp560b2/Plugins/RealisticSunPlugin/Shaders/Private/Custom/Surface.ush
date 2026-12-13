@@ -1,0 +1,197 @@
+// Surface.ush — custom-node HLSL (этап A: правки на диске без перекомпиляции C++)
+// Источник: SunMaterialGraphBuilders.cpp (raw-строки, извлечено 1:1)
+
+
+// Фотосфера: клеточная грануляция, кластеры пятен с филаментами, фракулы,
+// чёрное тело, квадратичное лимб-затемнение. Всё инлайн — custom node без функций.
+float3 rel = WorldPosition - SunCenter;
+float3 dir = normalize(rel + float3(1e-5, 0.0, 0.0));
+float3 Nrm = normalize(WorldNormal);
+float3 toCam = CameraPos - WorldPosition;
+float3 ViewDir = toCam / max(length(toCam), 1e-5);
+float mu = saturate(dot(Nrm, ViewDir));
+
+// вращение звезды: образец шума качается вокруг оси Z
+float ang = Time * RotationSpeed * 0.0174532925;
+float cosA = cos(ang);
+float sinA = sin(ang);
+float3 rot = float3(dir.x * cosA - dir.y * sinA, dir.x * sinA + dir.y * cosA, dir.z);
+
+// — грануляция: клетки (Worley F1) — яркие центры, тёмные дорожки. 2 октавы. —
+float3 wq = rot * (22.0 * max(GranScale, 0.05));
+float3 wi = floor(wq);
+float3 wf = frac(wq);
+float wF1 = 8.0;
+for (int wz = -1; wz <= 1; wz++)
+{
+	for (int wy = -1; wy <= 1; wy++)
+	{
+		for (int wx = -1; wx <= 1; wx++)
+		{
+			float3 woff = float3(wx, wy, wz);
+			float3 wh = frac(sin(float3(
+				dot(wi + woff, float3(127.1, 311.7, 74.7)),
+				dot(wi + woff, float3(269.5, 183.3, 246.1)),
+				dot(wi + woff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			wF1 = min(wF1, length(woff + wh - wf));
+		}
+	}
+}
+float cell1 = 1.0 - smoothstep(0.08, 0.75, wF1);
+float lane1 = smoothstep(0.48, 0.85, wF1);
+
+float3 yq = wq * 3.17 + float3(19.1, 7.3, 31.7);
+float3 yi = floor(yq);
+float3 yf = frac(yq);
+float yF1 = 8.0;
+for (int yz = -1; yz <= 1; yz++)
+{
+	for (int yy = -1; yy <= 1; yy++)
+	{
+		for (int yx = -1; yx <= 1; yx++)
+		{
+			float3 yoff = float3(yx, yy, yz);
+			float3 yh = frac(sin(float3(
+				dot(yi + yoff, float3(127.1, 311.7, 74.7)),
+				dot(yi + yoff, float3(269.5, 183.3, 246.1)),
+				dot(yi + yoff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			yF1 = min(yF1, length(yoff + yh - yf));
+		}
+	}
+}
+float cell2 = 1.0 - smoothstep(0.05, 0.70, yF1);
+
+float granMix = cell1 * 0.72 + cell2 * 0.42;
+float lane = lane1 * (1.0 - cell1 * 0.5);
+float gmod = (1.0 + (granMix - 0.55) * 1.6 * GranContrast) * (1.0 - 0.45 * lane);
+
+// — активные зоны: низкочастотный пояс → пятна кластерами (группы пятен) —
+float3 aq = rot * 2.1 + float3(5.1, 2.7, 9.9);
+float3 ai = floor(aq);
+float3 af = frac(aq);
+af = af * af * (3.0 - 2.0 * af);
+float3 asd = float3(19.7, 47.3, 91.1);
+float a000 = frac(sin(dot(ai + float3(0.0, 0.0, 0.0), asd)) * 43758.5453);
+float a100 = frac(sin(dot(ai + float3(1.0, 0.0, 0.0), asd)) * 43758.5453);
+float a010 = frac(sin(dot(ai + float3(0.0, 1.0, 0.0), asd)) * 43758.5453);
+float a110 = frac(sin(dot(ai + float3(1.0, 1.0, 0.0), asd)) * 43758.5453);
+float a001 = frac(sin(dot(ai + float3(0.0, 0.0, 1.0), asd)) * 43758.5453);
+float a101 = frac(sin(dot(ai + float3(1.0, 0.0, 1.0), asd)) * 43758.5453);
+float a011 = frac(sin(dot(ai + float3(0.0, 1.0, 1.0), asd)) * 43758.5453);
+float a111 = frac(sin(dot(ai + float3(1.0, 1.0, 1.0), asd)) * 43758.5453);
+float ax00 = lerp(a000, a100, af.x);
+float ax10 = lerp(a010, a110, af.x);
+float ax01 = lerp(a001, a101, af.x);
+float ax11 = lerp(a011, a111, af.x);
+float act = lerp(lerp(ax00, ax10, af.y), lerp(ax01, ax11, af.y), af.z);
+float active = smoothstep(0.50, 0.66, act);
+
+// — солнечные пятна: порог зависит от активности → кластеры —
+float3 sq = rot * 6.5 + float3(31.7, 11.3, 5.9);
+float ssum = 0.0;
+float samp = 0.6;
+float stot = 0.0;
+float3 sqr = sq;
+for (int so = 0; so < 3; so++)
+{
+	float3 sic = floor(sqr);
+	float3 sfc = frac(sqr);
+	sfc = sfc * sfc * (3.0 - 2.0 * sfc);
+	float3 ssd = float3(19.7, 47.3, 91.1);
+	float sa000 = frac(sin(dot(sic + float3(0.0, 0.0, 0.0), ssd)) * 43758.5453);
+	float sa100 = frac(sin(dot(sic + float3(1.0, 0.0, 0.0), ssd)) * 43758.5453);
+	float sa010 = frac(sin(dot(sic + float3(0.0, 1.0, 0.0), ssd)) * 43758.5453);
+	float sa110 = frac(sin(dot(sic + float3(1.0, 1.0, 0.0), ssd)) * 43758.5453);
+	float sa001 = frac(sin(dot(sic + float3(0.0, 0.0, 1.0), ssd)) * 43758.5453);
+	float sa101 = frac(sin(dot(sic + float3(1.0, 0.0, 1.0), ssd)) * 43758.5453);
+	float sa011 = frac(sin(dot(sic + float3(0.0, 1.0, 1.0), ssd)) * 43758.5453);
+	float sa111 = frac(sin(dot(sic + float3(1.0, 1.0, 1.0), ssd)) * 43758.5453);
+	float sax00 = lerp(sa000, sa100, sfc.x);
+	float sax10 = lerp(sa010, sa110, sfc.x);
+	float sax01 = lerp(sa001, sa101, sfc.x);
+	float sax11 = lerp(sa011, sa111, sfc.x);
+	float saxy0 = lerp(sax00, sax10, sfc.y);
+	float saxy1 = lerp(sax01, sax11, sfc.y);
+	ssum += samp * lerp(saxy0, saxy1, sfc.z);
+	stot += samp;
+	samp *= 0.5;
+	sqr = sqr * 2.11 + float3(7.7, 23.9, 13.1);
+}
+float spotN = ssum / max(stot, 1e-4);
+float thresh = 0.82 - 0.16 * active;
+float umbra = smoothstep(thresh, thresh + 0.04, spotN);
+float pen = smoothstep(thresh - 0.10, thresh, spotN) * (1.0 - umbra);
+
+// филаменты полутени: мелкий шум в зоне полутени (референс DKIST)
+float3 fq = rot * 46.0 + float3(Time * 0.01, 0.0, 0.0);
+float3 fi = floor(fq);
+float3 ff = frac(fq);
+ff = ff * ff * (3.0 - 2.0 * ff);
+float3 fsd = float3(71.3, 13.7, 57.1);
+float f000 = frac(sin(dot(fi + float3(0.0, 0.0, 0.0), fsd)) * 43758.5453);
+float f100 = frac(sin(dot(fi + float3(1.0, 0.0, 0.0), fsd)) * 43758.5453);
+float f010 = frac(sin(dot(fi + float3(0.0, 1.0, 0.0), fsd)) * 43758.5453);
+float f110 = frac(sin(dot(fi + float3(1.0, 1.0, 0.0), fsd)) * 43758.5453);
+float f001 = frac(sin(dot(fi + float3(0.0, 0.0, 1.0), fsd)) * 43758.5453);
+float f101 = frac(sin(dot(fi + float3(1.0, 0.0, 1.0), fsd)) * 43758.5453);
+float f011 = frac(sin(dot(fi + float3(0.0, 1.0, 1.0), fsd)) * 43758.5453);
+float f111 = frac(sin(dot(fi + float3(1.0, 1.0, 1.0), fsd)) * 43758.5453);
+float fx00 = lerp(f000, f100, ff.x);
+float fx10 = lerp(f010, f110, ff.x);
+float fx01 = lerp(f001, f101, ff.x);
+float fx11 = lerp(f011, f111, ff.x);
+float fil = lerp(lerp(fx00, fx10, ff.y), lerp(fx01, fx11, ff.y), ff.z);
+float penTex = pen * (0.55 + 0.9 * fil);
+
+// локальная температура: умбра ~0.62 T_eff → Стефан-Больцман
+float Tloc = Temperature * (1.0 - 0.38 * umbra - 0.16 * penTex);
+float sb = pow(saturate(Tloc / max(Temperature, 1.0)), 4.0);
+// в пятнах грануляция гаснет
+gmod = lerp(gmod, 0.9, umbra);
+
+// — фракулы: яркие очаги вблизи активных зон, контраст растёт к лимбу —
+float fac = smoothstep(thresh - 0.14, thresh - 0.05, spotN) * active * (1.0 - umbra) * (0.35 + 0.65 * (1.0 - mu));
+
+// — чёрное тело (аппроксимация Таннера Хелланда), T в кельвинах —
+float bbt = clamp(Tloc, 1000.0, 40000.0) / 100.0;
+float3 bb;
+if (bbt <= 66.0)
+{
+	bb.r = 1.0;
+}
+else
+{
+	bb.r = saturate(pow(bbt - 60.0, -0.1332047592) * 329.698727446 / 255.0);
+}
+if (bbt <= 66.0)
+{
+	bb.g = saturate((log(bbt) * 99.47095288 - 161.1195681661) / 255.0);
+}
+else
+{
+	bb.g = saturate(pow(bbt - 60.0, -0.0755148492) * 288.1221695283 / 255.0);
+}
+if (bbt >= 66.0)
+{
+	bb.b = 1.0;
+}
+else if (bbt <= 19.0)
+{
+	bb.b = 0.0;
+}
+else
+{
+	bb.b = saturate((log(bbt - 10.0) * 138.5177312231 - 305.0447927307) / 255.0);
+}
+
+// — квадратичное лимб-затемнение (солнечные коэффициенты, синий гаснет сильнее) —
+float om = 1.0 - mu;
+float3 uL = float3(0.58, 0.66, 0.74);
+float3 vL = float3(0.22, 0.26, 0.30);
+float3 limb = saturate(1.0 - uL * om - vL * om * om);
+
+float3 col = bb * gmod * sb * limb;
+col += bb * fac * 0.35;
+// тёплый грейд по референсам SDO (оранжевый диск) + умеренный HDR под bloom
+col *= float3(1.0, 0.86, 0.68) * 1.35;
+return float4(col, 1.0);

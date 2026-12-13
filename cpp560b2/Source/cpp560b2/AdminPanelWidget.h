@@ -124,6 +124,7 @@ private:
 	bool bF1SlatePressed = false; // нажатие F1, пойманное Slate-перехватом
 
 	// Масштабы оболочек (члены — переживают пересборку Slate)
+	float SurfaceScale = 1.0f;
 	float ShellChromo = 1.05f;
 	float ShellProm = 1.2f;
 	float ShellCorona = 1.5f;

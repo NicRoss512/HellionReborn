@@ -1,0 +1,120 @@
+// Corona.ush — custom-node HLSL (этап A: правки на диске без перекомпиляции C++)
+// Источник: SunMaterialGraphBuilders.cpp (raw-строки, извлечено 1:1)
+
+
+// Корона: стримеры + радиальные нити, окклюзия фотосферой, режим изнутри
+// оболочки (пролёт планеты) обработан — без артефактов обратной стороны меша.
+float3 rel = WorldPosition - SunCenter;
+float r = length(rel);
+float3 rd = rel / max(r, 1e-5);
+float3 toCam = CameraPos - WorldPosition;
+float camDist = length(toCam);
+float3 ViewDir = toCam / max(camDist, 1e-5);
+float mu = dot(rd, ViewDir);
+float rn = r / max(SunRadius, 1.0);
+float projR = rn * sqrt(max(0.0, 1.0 - mu * mu));   // экранный радиус, R☉ (0 — центр, 1 — лимб)
+
+// закрыт ли пиксель фотосферой: луч камера→пиксель пересекает диск?
+float3 RayDir = -ViewDir;
+float tHit = dot(SunCenter - CameraPos, RayDir);
+float3 rayClosest = CameraPos + RayDir * tHit;
+float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
+
+// камера вне оболочки? (тогда гасим свечение поверх диска; изнутри — не гасим)
+float camR = length(CameraPos - SunCenter) / max(SunRadius, 1.0);
+float outsideCam = saturate((camR - rn) * 4.0 / max(rn, 1.0));
+float diskGuard = 1.0 - outsideCam * (1.0 - smoothstep(0.97, 1.05, projR));
+
+// затухание от лимба наружу и у силуэта меша
+float t = saturate((projR - 1.0) / max(rn - 1.0, 1e-3));
+float reach = 2.5 / max(Extent, 0.5);
+float fall = pow(max(1.0 - t, 0.0), 1.15 * reach);
+float outerFade = 1.0 - smoothstep(0.90, 1.0, projR / max(rn, 1e-3));
+
+// плавное затухание при проходе камеры сквозь оболочку
+float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
+
+// крупные стримеры — шум по направлению (низкая частота, медленный дрейф)
+float3 nq = rd * 3.4 + float3(Time * 0.010, Time * 0.007, -Time * 0.005);
+float nsum = 0.0;
+float namp = 0.55;
+float ntot = 0.0;
+float3 nqr = nq;
+for (int no = 0; no < 2; no++)
+{
+	float3 nic = floor(nqr);
+	float3 nfc = frac(nqr);
+	nfc = nfc * nfc * (3.0 - 2.0 * nfc);
+	float3 nsd = float3(127.1, 311.7, 74.7);
+	float na000 = frac(sin(dot(nic + float3(0.0, 0.0, 0.0), nsd)) * 43758.5453);
+	float na100 = frac(sin(dot(nic + float3(1.0, 0.0, 0.0), nsd)) * 43758.5453);
+	float na010 = frac(sin(dot(nic + float3(0.0, 1.0, 0.0), nsd)) * 43758.5453);
+	float na110 = frac(sin(dot(nic + float3(1.0, 1.0, 0.0), nsd)) * 43758.5453);
+	float na001 = frac(sin(dot(nic + float3(0.0, 0.0, 1.0), nsd)) * 43758.5453);
+	float na101 = frac(sin(dot(nic + float3(1.0, 0.0, 1.0), nsd)) * 43758.5453);
+	float na011 = frac(sin(dot(nic + float3(0.0, 1.0, 1.0), nsd)) * 43758.5453);
+	float na111 = frac(sin(dot(nic + float3(1.0, 1.0, 1.0), nsd)) * 43758.5453);
+	float nax00 = lerp(na000, na100, nfc.x);
+	float nax10 = lerp(na010, na110, nfc.x);
+	float nax01 = lerp(na001, na101, nfc.x);
+	float nax11 = lerp(na011, na111, nfc.x);
+	float naxy0 = lerp(nax00, nax10, nfc.y);
+	float naxy1 = lerp(nax01, nax11, nfc.y);
+	nsum += namp * lerp(naxy0, naxy1, nfc.z);
+	ntot += namp;
+	namp *= 0.5;
+	nqr = nqr * 2.03 + float3(17.3, 9.1, 3.7);
+}
+float bigStream = nsum / max(ntot, 1e-4);
+
+// тонкие радиальные лучи: шум по направлению, перпендикулярному взгляду —
+// постоянен вдоль экранного луча → радиальные нити без швов и стыков
+float3 pr = rd - ViewDir * mu;
+float3 prN = normalize(pr + float3(1e-5, 1e-5, 1e-5));
+float3 yq = prN * 8.0 + float3(0.0, 0.0, Time * 0.06);
+float ysum = 0.0;
+float yamp = 0.6;
+float ytot = 0.0;
+float3 yqr = yq;
+for (int yo = 0; yo < 2; yo++)
+{
+	float3 yic = floor(yqr);
+	float3 yfc = frac(yqr);
+	yfc = yfc * yfc * (3.0 - 2.0 * yfc);
+	float3 ysd = float3(41.3, 17.9, 63.7);
+	float ya000 = frac(sin(dot(yic + float3(0.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya100 = frac(sin(dot(yic + float3(1.0, 0.0, 0.0), ysd)) * 43758.5453);
+	float ya010 = frac(sin(dot(yic + float3(0.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya110 = frac(sin(dot(yic + float3(1.0, 1.0, 0.0), ysd)) * 43758.5453);
+	float ya001 = frac(sin(dot(yic + float3(0.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya101 = frac(sin(dot(yic + float3(1.0, 0.0, 1.0), ysd)) * 43758.5453);
+	float ya011 = frac(sin(dot(yic + float3(0.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float ya111 = frac(sin(dot(yic + float3(1.0, 1.0, 1.0), ysd)) * 43758.5453);
+	float yax00 = lerp(ya000, ya100, yfc.x);
+	float yax10 = lerp(ya010, ya110, yfc.x);
+	float yax01 = lerp(ya001, ya101, yfc.x);
+	float yax11 = lerp(ya011, ya111, yfc.x);
+	float yaxy0 = lerp(yax00, yax10, yfc.y);
+	float yaxy1 = lerp(yax01, yax11, yfc.y);
+	ysum += yamp * lerp(yaxy0, yaxy1, yfc.z);
+	ytot += yamp;
+	yamp *= 0.5;
+	yqr = yqr * 2.11 + float3(7.7, 23.9, 13.1);
+}
+float fineRay = ysum / max(ytot, 1e-4);
+
+float stream = 0.42 + 0.85 * bigStream * (0.5 + 0.8 * fineRay);
+
+// полярные дыры: у полюсов структура короче (ось Z — мировая конвенция)
+float polar = 1.0 - 0.42 * smoothstep(0.45, 0.92, abs(rd.z));
+
+float bri = fall * outerFade * diskGuard * stream * polar * nearFade * Intensity;
+bri *= 1.0 - occluded;
+
+// цвет: у лимба белая K-корона, наружу теплее — F-корона (пыль)
+float3 col = lerp(float3(0.98, 0.99, 1.0), float3(1.0, 0.93, 0.85), saturate(t * 1.2));
+// высокая температура короны → лёгкий голубоватый оттенок
+float hot = saturate(log2(max(CoronaTemperature, 1.0) / 5778.0) / 18.0);
+col = lerp(col, col * float3(0.94, 0.97, 1.05), hot * 0.5);
+
+return float4(col * bri * 1.2, 1.0);

@@ -27,6 +27,10 @@ struct REALISTICSUN_API FSunStarVisualConfig
 	float SunRadiusUU = 1000.0f;
 
 	/** Оболочка хромосферы, множитель радиуса (SDO: тонкая красная кайма). */
+	/** Множитель радиуса фотосферы. Правится в .h (дефолт действует — SetupVisual его не затирает) и слайдером «Фотосфера» панели. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float SurfaceShellScale = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
 	float ChromosphereShellScale = 1.05f;
 
@@ -140,7 +144,7 @@ public:
 	 * выставляет локальный Scale мешей (SurfaceMesh не трогает — его Scale
 	 * это и есть радиус звезды).
 	 */
-	void SetShellScales(float ChromosphereScale, float ProminenceScale, float CoronaScale);
+	void SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale);
 
 	/** Вкл/выкл оптического пост-процесса: вес blendable 0.0 / 1.0. */
 	void SetPostProcessEnabled(bool bEnabled);

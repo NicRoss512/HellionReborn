@@ -76,9 +76,10 @@ TSharedRef<SWidget> UAdminPanelWidget::RebuildWidget()
 			FTickerDelegate::CreateUObject(this, &UAdminPanelWidget::TickPanel));
 	}
 
-	// Масштабы оболочек — из конфига (он же хранит наши живые правки).
+	// Масштабы сфер — из конфига (он же хранит наши живые правки).
 	if (USunStarVisualComponent* S = Star.Get())
 	{
+		SurfaceScale = S->GetConfig().SurfaceShellScale;
 		ShellChromo = S->GetConfig().ChromosphereShellScale;
 		ShellProm   = S->GetConfig().ProminenceShellScale;
 		ShellCorona = S->GetConfig().CoronaShellScale;
@@ -531,9 +532,20 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 						C.CoronaTemperature, EValueFmt::G3,   TEXT(" K"),
 						Scalar(TEXT("CoronaTemperature"))) ]
 
-					// ОБОЛОЧКИ (масштаб)
+					// СФЕРЫ (масштаб от радиуса)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
-					[ SectionHeader(TEXT("ОБОЛОЧКИ (МАСШТАБ ОТ РАДИУСА)")) ]
+					[ SectionHeader(TEXT("СФЕРЫ (МАСШТАБ ОТ РАДИУСА)")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Фотосфера: масштаб"), 0.1f, 2.0f, false,
+						SurfaceScale, EValueFmt::Dec2, TEXT("×"),
+						[this, W](float V)
+						{
+							SurfaceScale = V;
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
+							}
+						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
 						ShellChromo, EValueFmt::Dec2, TEXT("×"),
@@ -542,7 +554,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellChromo = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
 							}
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -553,7 +565,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellProm = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
 							}
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -564,7 +576,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellCorona = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
 							}
 						}) ]
 
