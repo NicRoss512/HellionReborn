@@ -58,7 +58,7 @@
    - [x] DistanceLOD-prepend (WorldPos-слои), подмена октав FBM (Granulation/Corona/CME)
 4. [x] **Генератор/билдеры** (`55675ea`): все9 Build* с полными входами Mat_* + параметры (дефолты sandbox), GenerateAllMaterials=9, IncludeFilePaths в AddCustomNode, GlowMesh+FlareMesh в BuildStar, +4 MID, SetShellScales(6), SetMaterialScalar по всем MID.
 5. [x] **Панель MaterialBuilder** — `598a1fe`: дерево (MaterialBuilder > Hellion > [10 слоёв + Система]), селектор объектов с заглушками планет,11 страниц Visibility (индекс переживает F1),2 колонки, слайдер+числовой ввод (общий стейт), дефолты из AddScalarParameter/конфига; **переименование класса/файлов**: UMaterialBuilderPanel, MaterialBuilderPanel.h/.cpp (Start.cpp+Build.cs обновлены; переименование ПЛАГИНА отложено — R2.4).
-6. [ ] **ТЗ Niagara** (MD-файл с параметрами из R2.1a).
+6. [x] **ТЗ Niagara** — `TZ-Niagara.md` (NS_CME_Particles/M_SunCME + NS_SolarWind/M_SunSolarWind, пресеты ветра, контракт User Params USunParticleEffects, порядок сборки, критерии).
 7. [ ] Финальные статические проверки, сборка пользователя, коммиты по блокам.
 8. [ ] Отложено: переименование плагина (R2.4), Niagara (руками), USunParticleEffects.
 
