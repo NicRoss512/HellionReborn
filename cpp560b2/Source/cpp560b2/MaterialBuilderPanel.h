@@ -82,6 +82,7 @@ private:
 		EValueFmt Fmt = EValueFmt::Dec2; // формат значения
 		FString Unit;             // единица измерения в подписи
 		float LastT = 0.0f;       // последнее применённое положение (0..1)
+		FName Param;              // имя MID-параметра (для пресетов; NAME_None если не scalar)
 		/** Общее текущее значение (слайдер ↔ числовой ввод). */
 		TSharedPtr<float> Value;
 		TSharedPtr<SSlider> Slider;
@@ -108,12 +109,16 @@ private:
 	/** Строка «подпись+значение над слайдером, справа числовой ввод» (2 колонки). */
 	TSharedRef<SWidget> AddSliderRow(const FString& Label, float InMin, float InMax,
 		bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
-		TFunction<void(float)> InApply);
+		TFunction<void(float)> InApply, const TCHAR* Param = nullptr);
 	TSharedRef<SWidget> AddCheckRow(const FString& Label, bool bInitial,
 		TFunction<void(bool)> InApply);
 
 	/** Две колонки: левая/правая. */
 	static TSharedRef<SWidget> TwoColumns(TSharedRef<SWidget> Left, TSharedRef<SWidget> Right);
+
+	// Пресеты (§sandbox USunMaterialManager::ApplyPreset):0..5 = CalmSun, ActiveSun,
+	// SolarMaximum, RedDwarf, BlueGiant, RedGiant. Пишет MID + синхронизирует слайдеры.
+	void ApplySunPreset(int32 Index);
 
 	// Вкладки
 	void SetActiveTab(ETab Tab);

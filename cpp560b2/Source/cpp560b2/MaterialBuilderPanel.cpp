@@ -373,7 +373,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::TwoColumns(TSharedRef<SWidget> Left, 
 // Строка: подпись+значение сверху, ниже слайдер на всю ширину колонки + числовой ввод.
 TSharedRef<SWidget> UMaterialBuilderPanel::AddSliderRow(const FString& Label, float InMin, float InMax,
 	bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
-	TFunction<void(float)> InApply)
+	TFunction<void(float)> InApply, const TCHAR* Param)
 {
 	FSliderRow R;
 	R.Min = InMin;
@@ -382,6 +382,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::AddSliderRow(const FString& Label, fl
 	R.Fmt = InFmt;
 	R.Unit = InUnit;
 	R.Apply = MoveTemp(InApply);
+	R.Param = Param ? FName(Param) : NAME_None;
 	R.LastT = ValueToT(R, Initial);
 	R.Value = MakeShared<float>(Initial);
 
@@ -639,6 +640,88 @@ void UMaterialBuilderPanel::SetActiveTab(ETab Tab)
 	RefreshTreeHighlight();
 }
 
+// ── Пресеты (значения — sandbox USunMaterialManager::ApplyPreset) ───────────
+
+void UMaterialBuilderPanel::ApplySunPreset(int32 Index)
+{
+	// Таблица: {параметр, значение} — маппинг sandbox-имён на имена наших MID.
+	// SetCoronaParameters(Size, Intensity, Streamers); Count = Activity × 20
+	// (sandbox: SunspotCount × Activity × 2 при базовом SunspotCount ≈ 10).
+	struct FEntry { const TCHAR* Param; float Value; };
+	static const TCHAR* PresetNames[6] = {
+		TEXT("CalmSun"), TEXT("ActiveSun"), TEXT("SolarMaximum"),
+		TEXT("RedDwarf"), TEXT("BlueGiant"), TEXT("RedGiant")
+	};
+	static const FEntry Presets[6][10] = {
+		// CalmSun: T=5778, A=0.1, Corona(2.0, 5.0, 2)
+		{ {TEXT("SurfaceTemperature"), 5778.f}, {TEXT("Activity"), 0.1f}, {TEXT("Count"), 2.f},
+		  {TEXT("CoronaSize"), 2.f}, {TEXT("CoronaIntensity"), 5.f}, {TEXT("StreamerCount"), 2.f},
+		  {nullptr, 0}, {nullptr, 0}, {nullptr, 0}, {nullptr, 0} },
+		// ActiveSun: T=5778, A=0.9, Corona(4.0, 12.0, 6)
+		{ {TEXT("SurfaceTemperature"), 5778.f}, {TEXT("Activity"), 0.9f}, {TEXT("Count"), 18.f},
+		  {TEXT("CoronaSize"), 4.f}, {TEXT("CoronaIntensity"), 12.f}, {TEXT("StreamerCount"), 6.f},
+		  {nullptr, 0}, {nullptr, 0}, {nullptr, 0}, {nullptr, 0} },
+		// SolarMaximum: T=5800, A=1.0, Corona(5.0, 15.0, 8)
+		{ {TEXT("SurfaceTemperature"), 5800.f}, {TEXT("Activity"), 1.f}, {TEXT("Count"), 20.f},
+		  {TEXT("CoronaSize"), 5.f}, {TEXT("CoronaIntensity"), 15.f}, {TEXT("StreamerCount"), 8.f},
+		  {nullptr, 0}, {nullptr, 0}, {nullptr, 0}, {nullptr, 0} },
+		// RedDwarf: T=3200, A=0.7, Corona(1.5, 3.0, 1), Emissive=15
+		{ {TEXT("SurfaceTemperature"), 3200.f}, {TEXT("Activity"), 0.7f}, {TEXT("Count"), 14.f},
+		  {TEXT("CoronaSize"), 1.5f}, {TEXT("CoronaIntensity"), 3.f}, {TEXT("StreamerCount"), 1.f},
+		  {TEXT("EmissiveIntensity"), 15.f}, {nullptr, 0}, {nullptr, 0}, {nullptr, 0} },
+		// BlueGiant: T=25000, A=0.3, Corona(6.0, 20.0, 4), Emissive=150
+		{ {TEXT("SurfaceTemperature"), 25000.f}, {TEXT("Activity"), 0.3f}, {TEXT("Count"), 6.f},
+		  {TEXT("CoronaSize"), 6.f}, {TEXT("CoronaIntensity"), 20.f}, {TEXT("StreamerCount"), 4.f},
+		  {TEXT("EmissiveIntensity"), 150.f}, {nullptr, 0}, {nullptr, 0}, {nullptr, 0} },
+		// RedGiant: T=3500, A=0.2, Corona(8.0, 4.0, 2), Emissive=30, GranulationScale=15
+		{ {TEXT("SurfaceTemperature"), 3500.f}, {TEXT("Activity"), 0.2f}, {TEXT("Count"), 4.f},
+		  {TEXT("CoronaSize"), 8.f}, {TEXT("CoronaIntensity"), 4.f}, {TEXT("StreamerCount"), 2.f},
+		  {TEXT("EmissiveIntensity"), 30.f}, {TEXT("GranulationScale"), 15.f}, {nullptr, 0}, {nullptr, 0} },
+	};
+
+	if (Index < 0 || Index >= 6)
+	{
+		return;
+	}
+
+	USunStarVisualComponent* Comp = Star.Get();
+	for (const FEntry& E : Presets[Index])
+	{
+		if (!E.Param)
+		{
+			continue;
+		}
+		const FName P(E.Param);
+
+		// 1) во все MID звезды
+		if (Comp)
+		{
+			Comp->SetMaterialScalar(P, E.Value);
+		}
+
+		// 2) синхронизация слайдера (если параметр отображается в панели)
+		for (FSliderRow& Row : Sliders)
+		{
+			if (Row.Param == P && Row.Value.IsValid())
+			{
+				*Row.Value = E.Value;
+				Row.LastT = ValueToT(Row, E.Value);
+				if (Row.Slider.IsValid())
+				{
+					Row.Slider->SetValue(Row.LastT);
+				}
+				if (Row.ValueLabel.IsValid())
+				{
+					Row.ValueLabel->SetText(FText::FromString(FormatValue(Row, E.Value)));
+				}
+				break;
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[MaterialBuilder] Preset applied: %s"), PresetNames[Index]);
+}
+
 // ── Страницы вкладок ─────────────────────────────────────────────────────────
 
 TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
@@ -673,44 +756,44 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ФОТОСФЕРА (Mat_Granulation…)")));
 		AddL(AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
 			C.SurfaceTemperature, EValueFmt::Dec0, TEXT(" K"),
-			Scalar(TEXT("SurfaceTemperature"))));
+			Scalar(TEXT("SurfaceTemperature")), TEXT("SurfaceTemperature")));
 		AddL(AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
 			C.GranulationScale, EValueFmt::Dec2, TEXT("×"),
-			Scalar(TEXT("GranulationScale"))));
+			Scalar(TEXT("GranulationScale")), TEXT("GranulationScale")));
 		AddL(AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
 			C.GranulationContrast, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GranulationContrast"))));
+			Scalar(TEXT("GranulationContrast")), TEXT("GranulationContrast")));
 		AddL(AddSliderRow(TEXT("Грануляция: скорость"), 0.0f, 5.0f, false,
 			0.8f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GranulationSpeed"))));
+			Scalar(TEXT("GranulationSpeed")), TEXT("GranulationSpeed")));
 		AddL(AddSliderRow(TEXT("Пятен на диске"), 0.0f, 50.0f, false,
 			5.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("Count"))));
+			Scalar(TEXT("Count")), TEXT("Count")));
 		AddL(AddSliderRow(TEXT("Размер пятен"), 0.0f, 1.0f, false,
 			0.03f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Size"))));
+			Scalar(TEXT("Size")), TEXT("Size")));
 		AddL(AddSliderRow(TEXT("Темнота пятен"), 0.0f, 1.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Darkness"))));
+			Scalar(TEXT("Darkness")), TEXT("Darkness")));
 
 		AddR(AddSliderRow(TEXT("Факулы"), 0.0f, 2.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FaculaeIntensity"))));
+			Scalar(TEXT("FaculaeIntensity")), TEXT("FaculaeIntensity")));
 		AddR(AddSliderRow(TEXT("Пенумбра (доля)"), 0.0f, 4.0f, false,
 			1.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("PenumbraRatio"))));
+			Scalar(TEXT("PenumbraRatio")), TEXT("PenumbraRatio")));
 		AddR(AddSliderRow(TEXT("Затемнение края"), 0.0f, 1.0f, false,
 			0.6f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("LimbDarkeningStrength"))));
+			Scalar(TEXT("LimbDarkeningStrength")), TEXT("LimbDarkeningStrength")));
 		AddR(AddSliderRow(TEXT("Активность (сол. пятна)"), 0.0f, 1.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Activity"))));
+			Scalar(TEXT("Activity")), TEXT("Activity")));
 		AddR(AddSliderRow(TEXT("Яркость (Emissive)"), 0.0f, 5.0f, false,
 			C.EmissiveIntensity, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("EmissiveIntensity"))));
+			Scalar(TEXT("EmissiveIntensity")), TEXT("EmissiveIntensity")));
 		AddR(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
 			C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/с"),
-			Scalar(TEXT("RotationSpeed"))));
+			Scalar(TEXT("RotationSpeed")), TEXT("RotationSpeed")));
 		break;
 
 	// ── Корона: Mat_Corona ──
@@ -718,38 +801,38 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("КОРОНА (Mat_Corona)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 3.0f, false,
 			C.CoronaIntensity, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("CoronaIntensity"))));
+			Scalar(TEXT("CoronaIntensity")), TEXT("CoronaIntensity")));
 		AddL(AddSliderRow(TEXT("Охват (радиусы)"), 1.0f, 6.0f, false,
 			C.CoronaExtent, EValueFmt::Dec2, TEXT("×"),
-			Scalar(TEXT("CoronaSize"))));
+			Scalar(TEXT("CoronaSize")), TEXT("CoronaSize")));
 		AddL(AddSliderRow(TEXT("Потоки (streamers)"), 0.0f, 50.0f, false,
 			8.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("StreamerCount"))));
+			Scalar(TEXT("StreamerCount")), TEXT("StreamerCount")));
 		AddL(AddSliderRow(TEXT("Длина потоков"), 0.0f, 4.0f, false,
 			2.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("StreamerLength"))));
+			Scalar(TEXT("StreamerLength")), TEXT("StreamerLength")));
 		AddL(AddSliderRow(TEXT("Ширина потоков"), 0.0f, 2.0f, false,
 			0.3f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("StreamerWidth"))));
+			Scalar(TEXT("StreamerWidth")), TEXT("StreamerWidth")));
 		AddL(AddSliderRow(TEXT("Петли (loops)"), 0.0f, 20.0f, false,
 			6.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("LoopCount"))));
+			Scalar(TEXT("LoopCount")), TEXT("LoopCount")));
 
 		AddR(AddSliderRow(TEXT("Высота петель"), 0.0f, 4.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("LoopHeight"))));
+			Scalar(TEXT("LoopHeight")), TEXT("LoopHeight")));
 		AddR(AddSliderRow(TEXT("Спад K (KFalloff)"), 0.0f, 5.0f, false,
 			2.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("KFalloff"))));
+			Scalar(TEXT("KFalloff")), TEXT("KFalloff")));
 		AddR(AddSliderRow(TEXT("Спад F (FFalloff)"), 0.0f, 5.0f, false,
 			3.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FFalloff"))));
+			Scalar(TEXT("FFalloff")), TEXT("FFalloff")));
 		AddR(AddSliderRow(TEXT("Турбулентность"), 0.0f, 1.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Turbulence"))));
+			Scalar(TEXT("Turbulence")), TEXT("Turbulence")));
 		AddR(AddSliderRow(TEXT("Активность"), 0.0f, 1.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Activity"))));
+			Scalar(TEXT("Activity")), TEXT("Activity")));
 		break;
 
 	// ── Хромосфера: Mat_Chromosphere ──
@@ -757,14 +840,14 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ХРОМОСФЕРА (Mat_Chromosphere)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
 			C.ChromosphereIntensity, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("ChromosphereIntensity"))));
+			Scalar(TEXT("ChromosphereIntensity")), TEXT("ChromosphereIntensity")));
 		AddL(AddSliderRow(TEXT("Шкала спикул"), 0.0f, 300.0f, false,
 			80.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("SpiculeScale"))));
+			Scalar(TEXT("SpiculeScale")), TEXT("SpiculeScale")));
 
 		AddR(AddSliderRow(TEXT("Высота спикул"), 0.0f, 1.0f, false,
 			0.03f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("SpiculeHeight"))));
+			Scalar(TEXT("SpiculeHeight")), TEXT("SpiculeHeight")));
 		break;
 
 	// ── Протуберанцы: Mat_Prominences ──
@@ -772,20 +855,20 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ПРОТУБЕРАНЦЫ (Mat_Prominences)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
 			C.ProminenceIntensity, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("ProminenceIntensity"))));
+			Scalar(TEXT("ProminenceIntensity")), TEXT("ProminenceIntensity")));
 		AddL(AddSliderRow(TEXT("Скорость плазмы"), 0.0f, 5.0f, false,
 			0.1f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("PlasmaSpeed"))));
+			Scalar(TEXT("PlasmaSpeed")), TEXT("PlasmaSpeed")));
 		AddL(AddSliderRow(TEXT("Шкала (PlasmaScale)"), 0.0f, 100.0f, false,
 			5.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("PlasmaScale"))));
+			Scalar(TEXT("PlasmaScale")), TEXT("PlasmaScale")));
 
 		AddR(AddSliderRow(TEXT("Толщина"), 0.0f, 1.0f, false,
 			0.3f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Thickness"))));
+			Scalar(TEXT("Thickness")), TEXT("Thickness")));
 		AddR(AddSliderRow(TEXT("Турбулентность"), 0.0f, 1.0f, false,
 			0.4f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Turbulence"))));
+			Scalar(TEXT("Turbulence")), TEXT("Turbulence")));
 		break;
 
 	// ── Оптика: Mat_GodRays + Mat_LensFlare ──
@@ -793,35 +876,35 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ОПТИКА (Mat_GodRays + Mat_LensFlare)")));
 		AddL(AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
 			C.GodRayIntensity, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GodRayIntensity"))));
+			Scalar(TEXT("GodRayIntensity")), TEXT("GodRayIntensity")));
 		AddL(AddSliderRow(TEXT("Яркость блика"), 0.0f, 300.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FlareIntensity"))));
+			Scalar(TEXT("FlareIntensity")), TEXT("FlareIntensity")));
 		AddL(AddSliderRow(TEXT("Призраки (Ghost)"), 0.0f, 10.0f, false,
 			4.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("GhostCount"))));
+			Scalar(TEXT("GhostCount")), TEXT("GhostCount")));
 		AddL(AddSliderRow(TEXT("Шаг призраков"), 0.0f, 1.0f, false,
 			0.6f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GhostSpacing"))));
+			Scalar(TEXT("GhostSpacing")), TEXT("GhostSpacing")));
 		AddL(AddSliderRow(TEXT("Гало: радиус"), 0.0f, 3.0f, false,
 			0.35f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("HaloRadius"))));
+			Scalar(TEXT("HaloRadius")), TEXT("HaloRadius")));
 
 		AddR(AddSliderRow(TEXT("Гало: толщина"), 0.0f, 1.0f, false,
 			0.1f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("HaloThickness"))));
+			Scalar(TEXT("HaloThickness")), TEXT("HaloThickness")));
 		AddR(AddSliderRow(TEXT("Хроматика"), 0.0f, 0.5f, false,
 			0.01f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("ChromaticAberration"))));
+			Scalar(TEXT("ChromaticAberration")), TEXT("ChromaticAberration")));
 		AddR(AddSliderRow(TEXT("Лучи: затухание"), 0.0f, 1.0f, false,
 			0.96f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("RayDecay"))));
+			Scalar(TEXT("RayDecay")), TEXT("RayDecay")));
 		AddR(AddSliderRow(TEXT("Лучи: плотность"), 0.0f, 3.0f, false,
 			0.9f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("RayDensity"))));
+			Scalar(TEXT("RayDensity")), TEXT("RayDensity")));
 		AddR(AddSliderRow(TEXT("Лучи: выборок"), 0.0f, 100.0f, false,
 			48.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("RaySamples"))));
+			Scalar(TEXT("RaySamples")), TEXT("RaySamples")));
 		break;
 
 	// ── Glow: Mat_Glow (5-я сфера) ──
@@ -829,11 +912,11 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("GLOW (Mat_Glow, 5-я сфера)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
 			10.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GlowIntensity"))));
+			Scalar(TEXT("GlowIntensity")), TEXT("GlowIntensity")));
 
 		AddR(AddSliderRow(TEXT("Спад (Falloff)"), 0.0f, 10.0f, false,
 			3.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("GlowFalloff"))));
+			Scalar(TEXT("GlowFalloff")), TEXT("GlowFalloff")));
 		break;
 
 	// ── Flare: Mat_Flare (сфера ~1.001×) ──
@@ -841,17 +924,17 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("FLARE (Mat_Flare, сфера 1.001×)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 300.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FlareIntensity"))));
+			Scalar(TEXT("FlareIntensity")), TEXT("FlareIntensity")));
 		AddL(AddSliderRow(TEXT("Размер"), 0.0f, 0.5f, false,
 			0.05f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FlareSize"))));
+			Scalar(TEXT("FlareSize")), TEXT("FlareSize")));
 
 		AddR(AddSliderRow(TEXT("Фаза"), 0.0f, 1.0f, false,
 			0.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FlarePhase"))));
+			Scalar(TEXT("FlarePhase")), TEXT("FlarePhase")));
 		AddR(AddSliderRow(TEXT("Лента (Ribbon)"), 0.0f, 2.0f, false,
 			0.15f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FlareRibbonLength"))));
+			Scalar(TEXT("FlareRibbonLength")), TEXT("FlareRibbonLength")));
 		break;
 
 	// ── CME: Mat_CME (без меша, частицы Niagara) ──
@@ -859,23 +942,23 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("CME (Mat_CME, без меша)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 100.0f, false,
 			25.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("CMEIntensity"))));
+			Scalar(TEXT("CMEIntensity")), TEXT("CMEIntensity")));
 		AddL(AddSliderRow(TEXT("Скорость"), 0.0f, 5.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("CMESpeed"))));
+			Scalar(TEXT("CMESpeed")), TEXT("CMESpeed")));
 		AddL(AddSliderRow(TEXT("Разброс"), 0.0f, 3.0f, false,
 			0.5f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("CMESpread"))));
+			Scalar(TEXT("CMESpread")), TEXT("CMESpread")));
 
 		AddR(AddSliderRow(TEXT("Фаза"), 0.0f, 1.0f, false,
 			0.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("CMEPhase"))));
+			Scalar(TEXT("CMEPhase")), TEXT("CMEPhase")));
 		AddR(AddSliderRow(TEXT("Фронт ударной волны"), 0.0f, 10.0f, false,
 			2.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("ShockFrontIntensity"))));
+			Scalar(TEXT("ShockFrontIntensity")), TEXT("ShockFrontIntensity")));
 		AddR(AddSliderRow(TEXT("Канат (FluxRope)"), 0.0f, 1.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("FluxRopeVisibility"))));
+			Scalar(TEXT("FluxRopeVisibility")), TEXT("FluxRopeVisibility")));
 		break;
 
 	// ── SolarWind: Mat_SolarWind (материал частиц) ──
@@ -883,7 +966,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("SOLARWIND (Mat_SolarWind, частицы)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 5.0f, false,
 			1.0f, EValueFmt::Dec2, TEXT(""),
-			Scalar(TEXT("Intensity"))));
+			Scalar(TEXT("Intensity")), TEXT("Intensity")));
 		break;
 
 	// ── Debug: Mat_Debug + DistanceLOD ──
@@ -892,7 +975,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("DEBUG (Mat_Debug)")));
 		AddL(AddSliderRow(TEXT("Режим (0–6)"), 0.0f, 6.0f, false,
 			0.0f, EValueFmt::Dec0, TEXT(""),
-			Scalar(TEXT("DebugMode"))));
+			Scalar(TEXT("DebugMode")), TEXT("DebugMode")));
 		AddL(SNew(STextBlock)
 			.Text(FText::FromString(TEXT("0 нет · 1 деталь · 2 октавы · 3 UV\n4 шум · 5 грануляция · 6 прочерк")))
 			.Font(PanelFont(TEXT("Regular"), 10))
@@ -901,16 +984,70 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddR(SectionHeader(TEXT("DISTANCE LOD")));
 		AddR(AddSliderRow(TEXT("LOD: ближе (м)"), 1.0e6f, 1.0e12f, true,
 			1.0e10f, EValueFmt::Exp3, TEXT(""),
-			Scalar(TEXT("LODNear"))));
+			Scalar(TEXT("LODNear")), TEXT("LODNear")));
 		AddR(AddSliderRow(TEXT("LOD: дальше (м)"), 1.0e7f, 1.0e13f, true,
 			1.0e11f, EValueFmt::Exp3, TEXT(""),
-			Scalar(TEXT("LODFar"))));
+			Scalar(TEXT("LODFar")), TEXT("LODFar")));
 		break;
 	}
 
 	// ── Система: свет, геометрия, PP, видимость (R3.6a) ──
 	case ETab::System:
 	{
+		// Пресеты (sandbox USunMaterialManager::ApplyPreset) — сверху слева.
+		AddL(SectionHeader(TEXT("ПРЕСЕТЫ (песочница)")));
+		AddL(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(0); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("CalmSun")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(1); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("ActiveSun")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(2); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("SolarMaximum")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(3); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("RedDwarf")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(4); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("BlueGiant")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 3))
+					.OnClicked_Lambda([this](FReply) { ApplySunPreset(5); return FReply::Handled(); })
+					[SNew(STextBlock).Text(FText::FromString(TEXT("RedGiant")))
+						.Font(PanelFont(TEXT("Regular"), 10))]
+				]
+			]);
+
 		const bool bLightOn = S && S->GetSunLight() && S->GetSunLight()->IsVisible();
 		const bool bSurfV   = S && S->GetSurfaceMesh()     && S->GetSurfaceMesh()->IsVisible();
 		const bool bChromoV = S && S->GetChromosphereMesh() && S->GetChromosphereMesh()->IsVisible();
