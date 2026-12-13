@@ -21,8 +21,8 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Containers/Ticker.h"
-#include "Framework/Events/KeyEvent.h"    // FKeyEvent — перехват F1 в Slate
-#include "Framework/Commands/Reply.h"     // FReply — возврат обработчика клавиш
+#include "Input/Events.h"                 // FKeyEvent (SlateCore) — перехват F1
+#include "Input/Reply.h"                  // FReply — возврат обработчика клавиш
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
 #include "AdminPanelWidget.generated.h"
