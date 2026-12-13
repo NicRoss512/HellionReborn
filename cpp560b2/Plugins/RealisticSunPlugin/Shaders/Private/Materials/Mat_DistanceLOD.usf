@@ -1,0 +1,13 @@
+// =============================================================================
+// Mat_DistanceLOD.usf — Distance-based LOD для материалов
+// Вставляется в начало каждого материального шейдера
+// =============================================================================
+// Input: WorldPos (float3), CameraWorldPos (float3), LODNear (float), LODFar (float)
+// Output: lodFactor (float), effectiveOctaves (int), effectiveDetail (float)
+
+float distToCamera = length(WorldPos - CameraWorldPos);
+float lodFactor = saturate((distToCamera - LODNear) / (LODFar - LODNear));
+
+// Уменьшаем сложность с расстоянием
+int effectiveOctaves = lerp(6, 2, lodFactor);
+float effectiveDetail = lerp(1.0, 0.3, lodFactor);

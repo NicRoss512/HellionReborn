@@ -1,0 +1,57 @@
+// =============================================================================
+// Mat_Flare.usf — Custom HLSL нода для Material Editor
+// Солнечные вспышки: импульсная/градуальная фазы, ленточные структуры
+// =============================================================================
+// Inputs: UV, Time, FlarePosition (float2), FlarePhase, FlareSize,
+//         FlareIntensity, FlareColor (float3), RibbonLength
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+
+// Расстояние до центра вспышки
+float2 delta = UV - FlarePosition.xy;
+delta.x = min(abs(delta.x), 1.0 - abs(delta.x));
+delta.x *= sin(UV.y * 3.14159);
+float dist = length(delta);
+
+// Временной профиль вспышки:
+// Быстрый подъём (impulsive phase) → медленное затухание (gradual phase)
+float temporal = 0.0;
+if (FlarePhase > 0.0)
+{
+    if (FlarePhase < 0.3)
+    {
+        // Impulsive phase: экспоненциальный рост
+        temporal = pow(FlarePhase / 0.3, 2.0);
+    }
+    else
+    {
+        // Gradual phase: медленное затухание
+        temporal = exp(-(FlarePhase - 0.3) * 3.0);
+    }
+}
+
+// Пространственный профиль: яркое ядро + диффузный ореол
+float core = exp(-dist * dist / (FlareSize * FlareSize * 0.1)) * 3.0;
+float halo = exp(-dist / (FlareSize * 2.0));
+
+// Ленточные структуры (flare ribbons)
+float2 ribbonDir = normalize(float2(
+    sin(FlarePosition.x * 50.0),
+    cos(FlarePosition.y * 50.0)
+));
+float ribbonDist = abs(dot(delta, float2(-ribbonDir.y, ribbonDir.x)));
+float ribbon = exp(-ribbonDist * ribbonDist / (0.003))
+             * (1.0 - smoothstep(0.0, RibbonLength, abs(dot(delta, ribbonDir))));
+
+// Шум для неоднородности
+float noise = SimplexNoise3D(float3(UV * 100.0, Time * 2.0)) * 0.3 + 0.7;
+
+// Итого
+float brightness = (core + halo * 0.5 + ribbon * 2.0) * temporal * noise;
+
+// Белый на пике, оранжевый на затухании
+float3 color = lerp(FlareColor, float3(1,1,1), saturate(temporal * 2.0));
+
+EmissiveOut = color * brightness * FlareIntensity;
+OpacityOut = saturate(brightness);

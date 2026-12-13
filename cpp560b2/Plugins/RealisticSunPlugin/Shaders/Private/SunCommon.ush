@@ -1,0 +1,144 @@
+// =============================================================================
+// SunCommon.ush — Общие функции для всех солнечных материалов
+// =============================================================================
+
+#pragma once
+
+// --- Константы ---
+#define PI 3.14159265359
+#define TWO_PI 6.28318530718
+#define INV_PI 0.31830988618
+#define STEFAN_BOLTZMANN 5.670374419e-8
+#define WIEN_CONSTANT 2.897771955e-3
+#define PLANCK_H 6.62607015e-34
+#define PLANCK_C 2.99792458e8
+#define BOLTZMANN_K 1.380649e-23
+#define SUN_RADIUS_KM 695700.0
+#define SUN_TEMP_PHOTOSPHERE 5778.0
+#define SUN_TEMP_CORONA 1500000.0
+
+// --- Blackbody Color ---
+// Аппроксимация CIE 1931 → sRGB для заданной цветовой температуры (K)
+float3 BlackbodyColor(float TempKelvin)
+{
+    float t = TempKelvin;
+    float t2 = t * t;
+    
+    // CIE x,y chromaticity (аппроксимация Hernandez-Andres 1999)
+    float x, y;
+    if (t <= 4000.0)
+    {
+        x = -0.2661239e9 / (t2 * t) - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910;
+    }
+    else
+    {
+        x = -3.0258469e9 / (t2 * t) + 2.1070379e6 / t2 + 0.2226347e3 / t + 0.240390;
+    }
+    
+    float x2 = x * x;
+    if (t <= 2222.0)
+    {
+        y = -1.1063814 * x2 * x - 1.34811020 * x2 + 2.18555832 * x - 0.20219683;
+    }
+    else if (t <= 4000.0)
+    {
+        y = -0.9549476 * x2 * x - 1.37418593 * x2 + 2.09137015 * x - 0.16748867;
+    }
+    else
+    {
+        y = 3.0817580 * x2 * x - 5.87338670 * x2 + 3.75112997 * x - 0.37001483;
+    }
+    
+    // CIE XYZ
+    float Y = 1.0;
+    float X = (Y / max(y, 0.001)) * x;
+    float Z = (Y / max(y, 0.001)) * (1.0 - x - y);
+    
+    // XYZ → линейный sRGB
+    float3 rgb;
+    rgb.r =  3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z;
+    rgb.g = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z;
+    rgb.b =  0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z;
+    
+    return max(rgb, 0.0);
+}
+
+// --- Planck Spectral Radiance ---
+float PlanckRadiance(float wavelength_nm, float TempK)
+{
+    float lambda = wavelength_nm * 1e-9;
+    float lambda5 = lambda * lambda * lambda * lambda * lambda;
+    float num = 2.0 * PLANCK_H * PLANCK_C * PLANCK_C;
+    float denom = lambda5 * (exp((PLANCK_H * PLANCK_C) / (lambda * BOLTZMANN_K * TempK)) - 1.0);
+    return num / max(denom, 1e-30);
+}
+
+// --- Limb Darkening (Neckel & Labs 1994) ---
+// mu = cos(theta), theta = угол от нормали к лучу зрения
+float LimbDarkening(float mu, float wavelength_nm)
+{
+    // Коэффициенты для lambda = 500nm (видимый свет)
+    // I(mu)/I(1) = a0 + a1*mu + a2*mu^2 + a3*mu^3 + a4*mu^4 + a5*mu^5
+    float a0 = 0.3503;
+    float a1 = 0.8554;
+    float a2 = -0.5765;
+    float a3 = 0.7570;
+    float a4 = -0.6345;
+    float a5 = 0.2483;
+    
+    // Корректировка по длине волны
+    float wl_factor = saturate((wavelength_nm - 400.0) / 300.0);
+    a0 = lerp(0.15, 0.40, wl_factor);
+    a1 = lerp(1.20, 0.80, wl_factor);
+    
+    float mu2 = mu * mu;
+    float mu3 = mu2 * mu;
+    float mu4 = mu3 * mu;
+    float mu5 = mu4 * mu;
+    
+    return a0 + a1 * mu + a2 * mu2 + a3 * mu3 + a4 * mu4 + a5 * mu5;
+}
+
+// --- Limb Darkening (упрощённая, многоволновая) ---
+float LimbDarkeningSimple(float mu)
+{
+    // Среднее по видимому спектру
+    return 0.3 + 0.93 * mu - 0.23 * mu * mu;
+}
+
+// --- Fresnel ---
+float FresnelCustom(float3 Normal, float3 ViewDir, float Power, float Bias)
+{
+    float NdotV = saturate(dot(Normal, ViewDir));
+    return Bias + (1.0 - Bias) * pow(1.0 - NdotV, Power);
+}
+
+// --- Сферические координаты ---
+float2 WorldToSpherical(float3 WorldPos, float3 Center)
+{
+    float3 dir = normalize(WorldPos - Center);
+    float theta = acos(clamp(dir.z, -1.0, 1.0));      // 0..PI
+    float phi = atan2(dir.y, dir.x) + PI;              // 0..2PI
+    return float2(phi / TWO_PI, theta / PI);            // UV [0,1]
+}
+
+// --- Вращение 2D ---
+float2 Rotate2D(float2 uv, float angle)
+{
+    float s = sin(angle);
+    float c = cos(angle);
+    return float2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
+}
+
+// --- Remap ---
+float Remap(float value, float fromLow, float fromHigh, float toLow, float toHigh)
+{
+    return toLow + (value - fromLow) * (toHigh - toLow) / (fromHigh - fromLow);
+}
+
+// --- Smooth Min (для мягкого объединения полей) ---
+float SmoothMin(float a, float b, float k)
+{
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return lerp(b, a, h) - k * h * (1.0 - h);
+}

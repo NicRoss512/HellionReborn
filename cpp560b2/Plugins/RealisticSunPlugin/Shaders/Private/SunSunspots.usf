@@ -1,0 +1,162 @@
+// ============================================================
+// RealisticSun — Sunspot Shader
+// Солнечные пятна с умброй, пенумброй и факелами
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+
+// ============================================================
+// Параметры
+// ============================================================
+int SunspotCount;
+float4 SunspotPositions[16];  // xy = lat/lon, z = umbraR, w = penumbraR
+float4 SunspotParams[16];     // x = temperature, y = magneticField, z = age_ratio, w = active
+float SurfaceTemperature;
+float FaculaeIntensity;
+float Time;
+float RotationAngle;
+
+// ============================================================
+// Одно солнечное пятно
+// ============================================================
+struct SunspotResult
+{
+    float DarkeningFactor;  // 0 = полная тень, 1 = нет эффекта
+    float3 ColorModifier;   // Модификатор цвета
+    float FaculaeFactor;    // Факелы рядом с пятном
+};
+
+SunspotResult ComputeSingleSunspot(float2 SurfaceCoord, int Index)
+{
+    SunspotResult Result;
+    Result.DarkeningFactor = 1.0;
+    Result.ColorModifier = float3(1, 1, 1);
+    Result.FaculaeFactor = 0.0;
+
+    if (SunspotParams[Index].w < 0.5) // не активно
+        return Result;
+
+    float2 SpotPos = SunspotPositions[Index].xy;
+
+    // Учитываем вращение
+    SpotPos.y += RotationAngle;
+
+    float UmbraR = SunspotPositions[Index].z;
+    float PenumbraR = SunspotPositions[Index].w;
+    float SpotTemp = SunspotParams[Index].x;
+    float MagField = SunspotParams[Index].y;
+    float AgeRatio = SunspotParams[Index].z;
+
+    // Расстояние на сфере
+    float Dist = SphericalDistance(SurfaceCoord, SpotPos);
+
+    // Фаза жизни пятна (появление/исчезновение)
+    float LifeFactor = 1.0;
+    if (AgeRatio < 0.1)
+        LifeFactor = AgeRatio / 0.1;        // Появление
+    else if (AgeRatio > 0.8)
+        LifeFactor = (1.0 - AgeRatio) / 0.2; // Исчезновение
+
+    float EffUmbraR = UmbraR * LifeFactor;
+    float EffPenumbraR = PenumbraR * LifeFactor;
+
+    // Умбра (ядро)
+    if (Dist < EffUmbraR)
+    {
+        float UmbraFactor = 1.0 - saturate(Dist / EffUmbraR);
+
+        // Текстура умбры: не однородная, есть светлые мосты
+        float UmbraNoise = SimplexNoise3D(
+            SphericalToCartesian(SurfaceCoord.x, SurfaceCoord.y) * 50.0 +
+            float3(Time * 0.02, 0, 0)
+        );
+
+        // Яркие мосты (umbral dots) — мелкие конвективные элементы
+        float UmbralDots = saturate(UmbraNoise * 0.5 + 0.3);
+
+        // Температурный фактор
+        float TempRatio = SpotTemp / SurfaceTemperature;
+        float Darkening = pow(TempRatio, 4.0); // Закон Стефана-Больцмана
+
+        Result.DarkeningFactor = lerp(Darkening, Darkening + 0.15, UmbralDots);
+        Result.DarkeningFactor = lerp(1.0, Result.DarkeningFactor, UmbraFactor);
+
+        // Цвет умбры — более красный (холоднее)
+        float3 UmbraColor = BlackbodyColor(SpotTemp);
+        float3 SurfColor = BlackbodyColor(SurfaceTemperature);
+        Result.ColorModifier = lerp(SurfColor, UmbraColor, UmbraFactor * 0.7);
+        Result.ColorModifier /= max(SurfColor, 0.001);
+    }
+    // Пенумбра (полутень)
+    else if (Dist < EffPenumbraR)
+    {
+        float PenumbraFactor = 1.0 - saturate(
+            (Dist - EffUmbraR) / (EffPenumbraR - EffUmbraR));
+
+        // Радиальная волокнистая структура пенумбры
+        float Angle = atan2(
+            SurfaceCoord.x - SpotPos.x,
+            SurfaceCoord.y - SpotPos.y
+        );
+        float Fibrils = sin(Angle * 40.0 + SimplexNoise3D(
+            float3(Angle * 5.0, Dist * 30.0, Time * 0.1)) * 2.0
+        );
+        Fibrils = Fibrils * 0.5 + 0.5;
+
+        // Penumbral brightness — промежуточная между умброй и фотосферой
+        float PenumbraTemp = lerp(SurfaceTemperature, SpotTemp,
+                                   PenumbraFactor * 0.5);
+        float TempRatio = PenumbraTemp / SurfaceTemperature;
+        float Darkening = pow(TempRatio, 4.0);
+
+        // Волокна светлее/темнее
+        Darkening = lerp(Darkening, Darkening + 0.1, Fibrils);
+
+        Result.DarkeningFactor = lerp(1.0, Darkening, PenumbraFactor * 0.7);
+
+        float3 PenumbraColor = BlackbodyColor(PenumbraTemp);
+        float3 SurfColor = BlackbodyColor(SurfaceTemperature);
+        Result.ColorModifier = lerp(float3(1,1,1), PenumbraColor / max(SurfColor, 0.001),
+                                     PenumbraFactor * 0.5);
+    }
+
+    // Факелы (faculae) — яркие области вокруг пятна
+    float FaculaeRadius = EffPenumbraR * 2.5;
+    if (Dist > EffPenumbraR && Dist < FaculaeRadius && FaculaeIntensity > 0.0)
+    {
+        float FacFactor = 1.0 - saturate(
+            (Dist - EffPenumbraR) / (FaculaeRadius - EffPenumbraR));
+        FacFactor = FacFactor * FacFactor;
+
+        // Факелы сильнее видны вблизи лимба
+        Result.FaculaeFactor = FacFactor * FaculaeIntensity * MagField / 3000.0;
+    }
+
+    return Result;
+}
+
+// ============================================================
+// Все пятна вместе
+// ============================================================
+SunspotResult ComputeAllSunspots(float3 WorldNormal, float3 LocalPosition)
+{
+    float2 SphCoord = CartesianToSpherical(normalize(LocalPosition));
+
+    SunspotResult Combined;
+    Combined.DarkeningFactor = 1.0;
+    Combined.ColorModifier = float3(1, 1, 1);
+    Combined.FaculaeFactor = 0.0;
+
+    for (int i = 0; i < min(SunspotCount, 16); i++)
+    {
+        SunspotResult Spot = ComputeSingleSunspot(SphCoord, i);
+
+        // Множим факторы потемнения (не складываем)
+        Combined.DarkeningFactor *= Spot.DarkeningFactor;
+        Combined.ColorModifier *= Spot.ColorModifier;
+        Combined.FaculaeFactor = max(Combined.FaculaeFactor, Spot.FaculaeFactor);
+    }
+
+    return Combined;
+}

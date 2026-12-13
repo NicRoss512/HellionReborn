@@ -1,0 +1,117 @@
+// =============================================================================
+// Mat_Corona.usf — Custom HLSL нода для Material Editor
+// Корона: K/F-корона, стримеры, магнитные петли, турбулентность
+// =============================================================================
+// Inputs: WorldPos (float3), SunCenter (float3), SunRadius (float),
+//         CameraDir (float3), Normal (float3), Time (float),
+//         CoronaSize (float), CoronaIntensity (float), CoronaColor (float3),
+//         StreamerCount (float), StreamerLength (float), StreamerWidth (float),
+//         LoopCount (float), LoopHeight (float),
+//         KFalloff (float), FFalloff (float),
+//         Turbulence (float), Activity (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+#include "/Plugin/RealisticSun/SunCommon.ush"
+
+float3 toSun = WorldPos - SunCenter;
+float dist = length(toSun);
+float3 dir = toSun / dist;
+float r = dist / SunRadius; // Нормализованный радиус (1.0 = поверхность)
+
+// === K-Корона (рассеянный свет на электронах) ===
+// Спад по закону r^-n
+float kCorona = pow(max(r, 1.0), -KFalloff);
+
+// Вариации плотности (стримеры)
+float phi = atan2(dir.y, dir.x);
+float theta = acos(dir.z);
+
+float streamers = 0.0;
+for (int i = 0; i < (int)StreamerCount; i++)
+{
+    float baseAngle = float(i) * 6.28318 / StreamerCount;
+    // Стримеры привязаны к экваториальной области
+    float streamerPhi = baseAngle + sin(Time * 0.01 + float(i)) * 0.2;
+    
+    float angDist = abs(phi - streamerPhi);
+    angDist = min(angDist, 6.28318 - angDist);
+    
+    // Стример: узкий по phi, вытянутый радиально
+    float streamerMask = exp(-angDist * angDist / (StreamerWidth * StreamerWidth));
+    
+    // Стримеры вытянуты от экватора
+    float latMask = exp(-(theta - 1.5708) * (theta - 1.5708) / 0.5);
+    
+    // Радиальное затухание стримера
+    float radialFade = exp(-(r - 1.0) / StreamerLength);
+    
+    streamers += streamerMask * latMask * radialFade;
+}
+
+// === F-Корона (пылевая, изотропная) ===
+float fCorona = pow(max(r, 1.0), -FFalloff) * 0.3;
+
+// === Магнитные петли ===
+float loops = 0.0;
+for (int j = 0; j < (int)LoopCount; j++)
+{
+    float seed = float(j) * 73.156;
+    float loopPhi = frac(sin(seed) * 43758.5453) * 6.28318;
+    float loopTheta = 1.5708 + (frac(sin(seed * 2.0) * 22573.1) - 0.5) * 1.0;
+    
+    float3 loopBase = float3(
+        sin(loopTheta) * cos(loopPhi),
+        sin(loopTheta) * sin(loopPhi),
+        cos(loopTheta)
+    );
+    
+    // Параметрическая петля (дипольное поле)
+    float3 toLoop = dir - loopBase;
+    float loopR = length(toLoop);
+    
+    // Форма петли: парабола от поверхности
+    float height = (r - 1.0) / LoopHeight;
+    float footpointDist = length(float2(
+        dot(toLoop, cross(loopBase, float3(0,0,1))),
+        dot(toLoop, float3(0,0,1))
+    ));
+    
+    // Петля видна если: мы на правильной высоте и близко к основанию
+    float loopShape = exp(-footpointDist * footpointDist / 0.02)
+                    * sin(saturate(height) * 3.14159)
+                    * (1.0 - smoothstep(0.0, 1.0, height));
+    
+    loops += max(loopShape, 0.0);
+}
+loops = saturate(loops) * Activity * 2.0;
+
+// === Турбулентность ===
+float turb = FBM(dir * 5.0 + float3(0, 0, Time * 0.01), 4, 2.0, 0.5) * Turbulence;
+
+// === Compositing ===
+float coronaTotal = kCorona * (1.0 + streamers * 3.0) + fCorona + loops;
+coronaTotal *= (1.0 + turb * 0.3);
+
+// Затухание у поверхности (корона начинается от r=1.0)
+coronaTotal *= smoothstep(1.0, 1.05, r);
+
+// Затухание на большом расстоянии
+coronaTotal *= smoothstep(CoronaSize + 1.0, 1.0, r);
+
+// === Цвет ===
+// K-корона: белая (рассеянный фотосферный свет)
+// Ближе к поверхности — теплее, дальше — холоднее
+float3 coronaCol = lerp(CoronaColor, float3(0.8, 0.85, 1.0), saturate((r - 1.0) / CoronaSize));
+
+// Петли: горячая плазма
+coronaCol = lerp(coronaCol, float3(1.0, 0.7, 0.3), loops * 0.5);
+
+float3 result = coronaCol * coronaTotal * CoronaIntensity;
+
+// Fresnel: корона виднее по краям
+float fresnel = pow(1.0 - saturate(dot(Normal, CameraDir)), 2.0);
+float alpha = saturate(coronaTotal * (0.3 + fresnel * 0.7));
+
+EmissiveOut = result;
+OpacityOut = alpha;

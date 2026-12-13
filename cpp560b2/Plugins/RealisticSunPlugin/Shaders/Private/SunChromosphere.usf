@@ -1,0 +1,62 @@
+// ============================================================
+// RealisticSun — Chromosphere Shader
+// Хромосфера: тонкий слой ~2000 км над фотосферой
+// Видна как красное свечение на лимбе (Hα 656.3 нм)
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+
+float Time;
+float Temperature;   // ~10000K
+float3 ChromoColor;  // Красный (Hα)
+float3 CameraPosition;
+float ActivityLevel;
+
+// ============================================================
+// Pixel Shader — Хромосфера
+// ============================================================
+float4 ChromospherePS(
+    float4 SvPosition : SV_POSITION,
+    float3 WorldPosition : TEXCOORD0,
+    float3 WorldNormal : TEXCOORD1,
+    float2 UV : TEXCOORD2,
+    float3 LocalPosition : TEXCOORD3
+) : SV_Target0
+{
+    float3 Normal = normalize(WorldNormal);
+    float3 ViewDir = normalize(CameraPosition - WorldPosition);
+
+    // Видимость хромосферы — только у лимба (Fresnel)
+    float NdotV = dot(Normal, ViewDir);
+    float LimbFactor = 1.0 - saturate(NdotV);
+    LimbFactor = pow(LimbFactor, 3.0); // Резкий край
+
+    // Спикулы (тонкие вертикальные струйки плазмы)
+    float2 SphCoord = CartesianToSpherical(normalize(LocalPosition));
+    float SpiculeNoise = SimplexNoise3D(float3(SphCoord.y * 100.0, SphCoord.x * 50.0, Time * 0.5));
+    SpiculeNoise = saturate(SpiculeNoise * 2.0 - 0.5);
+
+    // Хромосферная сетка
+    float ChromoNetwork = FBM3D(normalize(LocalPosition) * 30.0 + float3(Time * 0.05, 0, 0),
+                                 3, 2.0, 0.5);
+    ChromoNetwork = saturate(ChromoNetwork * 0.5 + 0.5);
+
+    // Hα цвет (656.3 нм — красный)
+    float3 HAlphaColor = float3(1.0, 0.1, 0.05);
+
+    // Финальный цвет
+    float3 Color = HAlphaColor * (0.5 + SpiculeNoise * 0.5) * (0.8 + ChromoNetwork * 0.2);
+
+    // Яркость зависит от активности
+    float Brightness = lerp(0.3, 1.5, ActivityLevel);
+    Color *= Brightness;
+
+    // Альфа — только у лимба
+    float Alpha = LimbFactor * 0.6;
+
+    // Спикулы добавляют немного альфы
+    Alpha += SpiculeNoise * LimbFactor * 0.2;
+
+    return float4(Color * 5.0, saturate(Alpha));
+}

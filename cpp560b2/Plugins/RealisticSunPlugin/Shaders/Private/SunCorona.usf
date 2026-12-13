@@ -1,0 +1,344 @@
+// ============================================================
+// RealisticSun — Corona Shader
+// Солнечная корона: T ~1-3 млн K, видна при затмениях
+// Стримеры, петли, магнитные структуры
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+
+// Параметры
+float CoronaIntensity;
+float CoronaSize;
+float CoronaTemperature;
+int StreamerCount;
+float StreamerLength;
+float Time;
+float ActivityLevel;
+float3 CameraPosition;
+float3 SunPosition;
+float SunRadius;
+
+// Протуберанцы
+int ProminenceCount;
+float4 ProminenceParams[8];
+float4 ProminenceAnim[8];
+
+// Вспышки
+int FlareCount;
+float4 FlareParams[4];
+
+// ============================================================
+// Корональные стримеры
+// Длинные лучевые структуры вдоль магнитных линий
+// ============================================================
+float ComputeStreamers(float3 Direction, float Distance)
+{
+    float StreamerSum = 0.0;
+
+    for (int i = 0; i < min(StreamerCount, 24); i++)
+    {
+        // Позиция стримера на сфере
+        float Angle = TWO_PI * float(i) / float(StreamerCount);
+
+        // Стримеры не равномерны — смещаются шумом
+        Angle += SimplexNoise3D(float3(float(i) * 1.7, Time * 0.02, 0.0)) * 0.3;
+
+        float3 StreamerDir = float3(cos(Angle), sin(Angle), 0.0);
+
+        // Наклон стримера (не строго радиальный)
+        float Tilt = SimplexNoise3D(float3(float(i) * 2.3, Time * 0.01, 5.0)) * 0.3;
+        StreamerDir.z = sin(Tilt);
+        StreamerDir = normalize(StreamerDir);
+
+        // Угловое расстояние от направления
+        float AngularDist = acos(saturate(dot(Direction, StreamerDir)));
+
+        // Ширина стримера (зависит от расстояния — расширяется)
+        float Width = 0.05 + Distance * 0.03;
+
+        // Интенсивность стримера
+        float StreamerFactor = exp(-AngularDist * AngularDist / (2.0 * Width * Width));
+
+        // Затухание с расстоянием
+        float RadialFalloff = exp(-Distance / StreamerLength);
+
+        // Внутренняя структура стримера (волокна)
+        float Fibrils = sin(AngularDist * 50.0 + Distance * 10.0 + Time * 0.5);
+        Fibrils = Fibrils * 0.5 + 0.5;
+
+        StreamerSum += StreamerFactor * RadialFalloff * (0.7 + Fibrils * 0.3);
+    }
+
+    return StreamerSum;
+}
+
+// ============================================================
+// Корональные магнитные петли
+// ============================================================
+float ComputeCoronalLoops(float3 Direction, float Distance)
+{
+    float LoopSum = 0.0;
+    int LoopCount = int(ActivityLevel * 12.0);
+
+    for (int i = 0; i < min(LoopCount, 12); i++)
+    {
+        // Параметры петли
+        float BaseAngle = Hash11(float(i) * 7.13) * TWO_PI;
+        float LoopHeight = 0.2 + Hash11(float(i) * 3.7) * 0.5;
+        float LoopWidth = 0.1 + Hash11(float(i) * 11.3) * 0.2;
+
+        // Footpoints (основания петли на поверхности)
+        float3 Foot1 = SphericalToCartesian(
+            Hash11(float(i) * 5.1) * 0.5 - 0.25,
+            BaseAngle - LoopWidth
+        );
+        float3 Foot2 = SphericalToCartesian(
+            Hash11(float(i) * 5.1) * 0.5 - 0.25,
+            BaseAngle + LoopWidth
+        );
+
+        // Дуга петли (параболическая аппроксимация)
+        float3 MidPoint = normalize(Foot1 + Foot2) * (1.0 + LoopHeight);
+
+        // Параметрическое расстояние до дуги
+        for (float t = 0.0; t <= 1.0; t += 0.05)
+        {
+            // Квадратичная интерполяция Безье
+            float3 LoopPoint = (1.0-t)*(1.0-t) * Foot1 +
+                               2.0*(1.0-t)*t * MidPoint +
+                               t*t * Foot2;
+
+            float3 LoopDir = normalize(LoopPoint);
+            float LoopDist = length(LoopPoint) - 1.0;
+
+            // Расстояние от текущей точки до точки петли
+            float PointDist = length(Direction * (1.0 + Distance) - LoopPoint);
+
+            // Толщина петли
+            float Thickness = 0.02 + 0.01 * sin(t * PI);
+
+            float LoopFactor = exp(-PointDist * PointDist / (2.0 * Thickness * Thickness));
+
+            // Анимация: плазма течёт по петле
+            float FlowAnim = sin(t * 20.0 - Time * 2.0 + float(i) * 1.5);
+            FlowAnim = FlowAnim * 0.3 + 0.7;
+
+            LoopSum += LoopFactor * FlowAnim;
+        }
+    }
+
+    return LoopSum;
+}
+
+// ============================================================
+// Протуберанцы
+// ============================================================
+float ComputeProminences(float3 Direction, float Distance)
+{
+    float PromSum = 0.0;
+
+    for (int i = 0; i < min(ProminenceCount, 8); i++)
+    {
+        if (ProminenceAnim[i].w < 0.5) continue;
+
+        float LimbAngle = ProminenceParams[i].x;
+        float Height = ProminenceParams[i].y;
+        float BaseWidth = ProminenceParams[i].z;
+        int Type = int(ProminenceParams[i].w);
+        float Phase = ProminenceAnim[i].x;
+        float AnimSpeed = ProminenceAnim[i].y;
+
+        // Направление протуберанца на лимбе
+        float3 PromDir = SphericalToCartesian(0.0, LimbAngle);
+        float AngularDist = acos(saturate(dot(Direction, PromDir)));
+
+        // Видимость (только на лимбе)
+        float AngularWidth = BaseWidth;
+
+        if (AngularDist < AngularWidth && Distance < Height)
+        {
+            float WidthFactor = 1.0 - AngularDist / AngularWidth;
+            float HeightFactor = Distance / Height;
+
+            float PromFactor = 0.0;
+
+            if (Type == 0) // Loop — петля
+            {
+                // Арка
+                float Arch = sin(HeightFactor * PI);
+                PromFactor = Arch * WidthFactor;
+                PromFactor *= 1.0 + sin(Phase + HeightFactor * 10.0) * 0.2;
+            }
+            else if (Type == 1) // Arch — широкая арка
+            {
+                float Arch = sin(HeightFactor * PI * 0.8);
+                PromFactor = Arch * pow(WidthFactor, 0.5);
+
+                // Внутренняя структура (плазменные нити)
+                float Filaments = SimplexNoise3D(
+                    float3(AngularDist * 30.0, Distance * 10.0, Time * AnimSpeed)
+                );
+                PromFactor *= 0.7 + Filaments * 0.3;
+            }
+            else // Erupting — извержение
+            {
+                float EruptPhase = saturate(Phase / PI);
+                float CurrentHeight = Height * EruptPhase;
+
+                if (Distance < CurrentHeight)
+                {
+                    PromFactor = WidthFactor * (1.0 - HeightFactor * 0.5);
+
+                    // Расширение при подъёме
+                    float Expansion = 1.0 + EruptPhase * 2.0;
+                    PromFactor *= saturate(1.0 - abs(AngularDist) / (AngularWidth * Expansion));
+
+                    // Турбулентность извержения
+                    float Turb = FBM3D(
+                        float3(AngularDist * 20.0, Distance * 5.0, Time * 2.0),
+                        3, 2.0, 0.5
+                    );
+                    PromFactor *= 0.6 + Turb * 0.4;
+                }
+            }
+
+            PromSum += saturate(PromFactor);
+        }
+    }
+
+    return PromSum;
+}
+
+// ============================================================
+// Солнечные вспышки
+// ============================================================
+float3 ComputeFlares(float3 Direction, float Distance)
+{
+    float3 FlareColor = float3(0, 0, 0);
+
+    for (int i = 0; i < min(FlareCount, 4); i++)
+    {
+        float2 FlarePos = FlareParams[i].xy;
+        float FlareIntensity = FlareParams[i].z;
+        float Progress = FlareParams[i].w;
+
+        // Позиция вспышки на сфере
+        float3 FlareDir = SphericalToCartesian(FlarePos.x, FlarePos.y);
+        float AngularDist = acos(saturate(dot(Direction, FlareDir)));
+
+        // Кривая яркости вспышки: быстрый рост, медленное затухание
+        float TimeCurve;
+        if (Progress < 0.1)
+            TimeCurve = Progress / 0.1; // Impulsive phase
+        else
+            TimeCurve = exp(-(Progress - 0.1) * 3.0); // Gradual decay
+
+        // Пространственная структура
+        float SpatialFactor = exp(-AngularDist * AngularDist / 0.01);
+
+        // Расширяющийся ореол вспышки
+        float HaloRadius = 0.05 + Progress * 0.3;
+        float HaloFactor = exp(-AngularDist * AngularDist / (2.0 * HaloRadius * HaloRadius));
+
+        // Цвет вспышки: белый ядро + жёлто-оранжевый ореол
+        float3 CoreColor = float3(1.0, 1.0, 1.0) * SpatialFactor * FlareIntensity;
+        float3 HaloColor = float3(1.0, 0.8, 0.3) * HaloFactor * FlareIntensity * 0.3;
+
+        FlareColor += (CoreColor + HaloColor) * TimeCurve;
+    }
+
+    return FlareColor;
+}
+
+// ============================================================
+// Pixel Shader — Корона
+// ============================================================
+float4 CoronaPS(
+    float4 SvPosition : SV_POSITION,
+    float3 WorldPosition : TEXCOORD0,
+    float3 WorldNormal : TEXCOORD1,
+    float2 UV : TEXCOORD2,
+    float3 LocalPosition : TEXCOORD3
+) : SV_Target0
+{
+    float3 ToSun = SunPosition - WorldPosition;
+    float DistFromCenter = length(WorldPosition - SunPosition);
+    float NormDist = DistFromCenter / SunRadius; // 1.0 = поверхность
+
+    if (NormDist < 1.0)
+        discard; // Внутри солнца — не рисуем корону
+
+    float Distance = NormDist - 1.0; // Расстояние от поверхности в радиусах
+    float3 Direction = normalize(WorldPosition - SunPosition);
+
+    float3 ViewDir = normalize(CameraPosition - WorldPosition);
+
+    // ============================================================
+    // 1. Базовое корональное свечение (K-корона: рассеяние электронами)
+    // ============================================================
+    // Убывает как ~1/r² до 1/r⁶ (van de Hulst модель)
+    float KCorona = 1.0 / pow(NormDist, 2.5);
+    KCorona *= CoronaIntensity;
+
+    // ============================================================
+    // 2. F-корона (пылевая, фраунгоферова)
+    // ============================================================
+    float FCorona = 0.3 / pow(NormDist, 1.5);
+
+    // ============================================================
+    // 3. Стримеры
+    // ============================================================
+    float Streamers = ComputeStreamers(Direction, Distance);
+
+    // ============================================================
+    // 4. Магнитные петли
+    // ============================================================
+    float Loops = ComputeCoronalLoops(Direction, Distance);
+
+    // ============================================================
+    // 5. Протуберанцы
+    // ============================================================
+    float Prominences = ComputeProminences(Direction, Distance);
+
+    // ============================================================
+    // 6. Вспышки
+    // ============================================================
+    float3 FlareColor = ComputeFlares(Direction, Distance);
+
+    // ============================================================
+    // 7. Турбулентность короны
+    // ============================================================
+    float3 TurbPos = Direction * 5.0 + float3(Time * 0.03, Time * 0.02, Time * 0.01);
+    float Turbulence = FBM3D(TurbPos, 4, 2.0, 0.5);
+    Turbulence = Turbulence * 0.5 + 0.5;
+
+    // ============================================================
+    // Композитинг
+    // ============================================================
+    float3 CoronaColor = BlackbodyColor(CoronaTemperature);
+
+    // Стримеры чуть зеленоваты (Fe XIV 530.3 нм)
+    float3 StreamerColor = float3(0.7, 1.0, 0.7);
+
+    // Протуберанцы — Hα красный
+    float3 ProminenceColor = float3(1.0, 0.15, 0.1);
+
+    // Петли — горячая плазма (белый/голубой)
+    float3 LoopColor = float3(0.8, 0.9, 1.0);
+
+    // Собираем
+    float3 FinalColor = float3(0, 0, 0);
+    FinalColor += CoronaColor * (KCorona + FCorona) * Turbulence;
+    FinalColor += StreamerColor * Streamers * KCorona * 2.0;
+    FinalColor += LoopColor * Loops * 3.0;
+    FinalColor += ProminenceColor * Prominences * 5.0;
+    FinalColor += FlareColor;
+
+    // Альфа — убывает с расстоянием
+    float Alpha = saturate(KCorona * 2.0 + Streamers * 0.5 + Loops * 0.8 +
+                           Prominences * 1.0 + length(FlareColor) * 0.5);
+    Alpha *= CoronaIntensity;
+
+    return float4(FinalColor * 3.0, saturate(Alpha));
+}

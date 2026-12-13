@@ -1,0 +1,39 @@
+// =============================================================================
+// Mat_Chromosphere.usf — Custom HLSL нода для Material Editor
+// Хромосфера: Hα свечение + спикулы
+// =============================================================================
+// Inputs: WorldPos (float3), CameraDir (float3), Normal (float3),
+//         Time (float), Color (float4), Intensity (float),
+//         SpiculeScale (float), SpiculeHeight (float)
+// Outputs: EmissiveOut (float3), OpacityOut (float)
+
+#include "/Plugin/RealisticSun/SunNoise.ush"
+#include "/Plugin/RealisticSun/SunCommon.ush"
+
+// Fresnel — видна только на краю
+float NdotV = saturate(dot(Normal, CameraDir));
+float rim = pow(1.0 - NdotV, 6.0);
+
+// Спикулы — вертикальные струи плазмы
+float3 sphereDir = normalize(WorldPos);
+float phi = atan2(sphereDir.y, sphereDir.x);
+float theta = acos(sphereDir.z);
+
+// Радиальные спикулы
+float spiculeNoise = SimplexNoise3D(float3(phi * SpiculeScale, theta * SpiculeScale * 0.5, Time * 0.1));
+spiculeNoise += 0.5 * SimplexNoise3D(float3(phi * SpiculeScale * 2.0, theta * SpiculeScale, Time * 0.2));
+spiculeNoise = saturate(spiculeNoise * 0.5 + 0.5);
+
+// Только на лимбе
+float spicules = spiculeNoise * rim;
+
+// Hα flash spectrum
+float3 chromoColor = Color.rgb * Intensity;
+
+// Мерцание
+float flicker = 0.9 + 0.1 * sin(Time * 3.0 + phi * 10.0);
+
+float alpha = rim * (0.3 + spicules * 0.7) * flicker;
+
+EmissiveOut = chromoColor * alpha;
+OpacityOut = saturate(alpha);

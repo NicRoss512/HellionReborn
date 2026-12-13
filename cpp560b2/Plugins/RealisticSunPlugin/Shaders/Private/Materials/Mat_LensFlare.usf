@@ -1,0 +1,66 @@
+// =============================================================================
+// Mat_LensFlare.usf — Post-Process Material Custom HLSL
+// Lens Flare: ghosts, halo, starburst, хроматическая аберрация
+// =============================================================================
+// Inputs: SunScreenPosition (float4), FlareIntensity (float), GhostCount (float),
+//         GhostSpacing (float), HaloRadius (float), HaloThickness (float),
+//         ChromaticAberration (float), FlareColor (float4)
+// Output: float4
+
+float2 texCoord = GetDefaultSceneTextureUV(Parameters, 14);
+float2 sunPos = SunScreenPosition.xy;
+float2 center = float2(0.5, 0.5);
+
+// Вектор от центра экрана через Солнце
+float2 sunToCenter = center - sunPos;
+float sunDist = length(texCoord - sunPos);
+
+float totalFlare = 0.0;
+
+// === Ghosts (отражения в линзах) ===
+for (int i = 0; i < (int)GhostCount; i++)
+{
+    float t = float(i) / float(GhostCount);
+    float2 ghostPos = sunPos + sunToCenter * (t * GhostSpacing * 5.0 - 0.5);
+    float ghostDist = length(texCoord - ghostPos);
+    
+    float ghostSize = lerp(0.02, 0.08, frac(sin(float(i) * 127.1) * 43758.5));
+    float ghost = exp(-ghostDist * ghostDist / (ghostSize * ghostSize));
+    ghost *= lerp(0.3, 1.0, frac(sin(float(i) * 311.7) * 22573.1));
+    
+    totalFlare += ghost;
+}
+
+// === Halo (кольцо вокруг Солнца) ===
+float haloDist = abs(length(texCoord - sunPos) - HaloRadius);
+float halo = exp(-haloDist * haloDist / (HaloThickness * HaloThickness));
+
+// === Starburst (лучистая структура) ===
+float2 toSun = texCoord - sunPos;
+float angle = atan2(toSun.y, toSun.x);
+float starburst = pow(abs(sin(angle * 8.0)), 8.0) * exp(-sunDist * 5.0);
+
+// === Хроматическая аберрация ===
+float3 chromaticFlare;
+float2 chromaticOffset = normalize(texCoord - sunPos) * ChromaticAberration;
+chromaticFlare.r = totalFlare; // уже посчитано
+// G и B с небольшим смещением
+float2 greenUV = texCoord + chromaticOffset;
+float2 blueUV = texCoord + chromaticOffset * 2.0;
+float greenDist = length(greenUV - sunPos);
+float blueDist = length(blueUV - sunPos);
+chromaticFlare.g = totalFlare * 0.8;
+chromaticFlare.b = totalFlare * 0.5;
+
+// === Compositing ===
+float3 flareTotal = chromaticFlare + halo * float3(0.8, 0.7, 1.0) + starburst * float3(1.0, 0.9, 0.6);
+flareTotal *= FlareIntensity * FlareColor.rgb;
+
+// Исходная сцена
+float3 sceneColor = SceneTextureLookup(texCoord, 14, false).rgb;
+
+// Интенсивность зависит от яркости Солнца в кадре
+float sunBrightness = dot(SceneTextureLookup(sunPos, 14, false).rgb, float3(0.299, 0.587, 0.114));
+float activation = smoothstep(2.0, 10.0, sunBrightness);
+
+return float4(sceneColor + flareTotal * activation, 1.0);

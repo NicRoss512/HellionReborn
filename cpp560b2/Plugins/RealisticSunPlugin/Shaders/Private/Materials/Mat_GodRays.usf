@@ -1,0 +1,45 @@
+// =============================================================================
+// Mat_GodRays.usf — Post-Process Material Custom HLSL
+// God Rays: Volumetric Light Scattering (Radial Blur)
+// =============================================================================
+// Inputs: SunScreenPosition (float4), RayIntensity (float), RayDecay (float),
+//         RaySamples (float), RayDensity (float), RayColor (float4)
+// Output: float4
+
+// Текущий UV пикселя
+float2 texCoord = GetDefaultSceneTextureUV(Parameters, 14); // SceneColor UV
+float2 sunPos = SunScreenPosition.xy;
+
+// Вектор от пикселя к Солнцу
+float2 deltaTexCoord = (texCoord - sunPos);
+deltaTexCoord *= 1.0 / float(RaySamples) * RayDensity;
+
+float3 color = float3(0, 0, 0);
+float illuminationDecay = 1.0;
+
+float2 sampleUV = texCoord;
+
+for (int i = 0; i < (int)RaySamples; i++)
+{
+    sampleUV -= deltaTexCoord;
+    
+    // Сэмпл SceneColor
+    float3 sampleColor = SceneTextureLookup(sampleUV, 14, false).rgb;
+    
+    // Luminance threshold: берём только яркие пиксели
+    float lum = dot(sampleColor, float3(0.2126, 0.7152, 0.0722));
+    sampleColor *= smoothstep(1.0, 3.0, lum);
+    
+    sampleColor *= illuminationDecay;
+    color += sampleColor;
+    
+    illuminationDecay *= RayDecay;
+}
+
+color /= float(RaySamples);
+color *= RayIntensity;
+color *= RayColor.rgb;
+
+// Добавляем к исходному изображению
+float3 sceneColor = SceneTextureLookup(texCoord, 14, false).rgb;
+return float4(sceneColor + color, 1.0);

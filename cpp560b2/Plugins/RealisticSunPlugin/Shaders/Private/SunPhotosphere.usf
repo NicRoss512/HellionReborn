@@ -1,0 +1,121 @@
+// ============================================================
+// RealisticSun — Photosphere Material Shader
+// Главный шейдер поверхности Солнца
+// ============================================================
+
+#include "/Plugin/RealisticSun/Private/SunCommon.ush"
+#include "/Plugin/RealisticSun/Private/SunNoise.ush"
+#include "/Plugin/RealisticSun/Private/SunGranulation.usf"
+#include "/Plugin/RealisticSun/Private/SunSunspots.usf"
+
+// ============================================================
+// Параметры (переданные через MID)
+// ============================================================
+float Temperature;
+float EmissiveIntensity;
+float LimbDarkeningCoeff;
+float ActivityLevel;
+float3 CameraPosition;
+float3 SunPosition;
+
+// ============================================================
+// Vertex Shader
+// ============================================================
+void MainVS(
+    in float3 InPosition : ATTRIBUTE0,
+    in float3 InNormal : ATTRIBUTE1,
+    in float2 InUV : ATTRIBUTE2,
+    out float4 OutPosition : SV_POSITION,
+    out float3 OutWorldPosition : TEXCOORD0,
+    out float3 OutWorldNormal : TEXCOORD1,
+    out float2 OutUV : TEXCOORD2,
+    out float3 OutLocalPosition : TEXCOORD3
+)
+{
+    // Granulation displacement
+    float Displacement = ComputeGranulationDisplacement(InPosition);
+    float3 DisplacedPos = InPosition + InNormal * Displacement * length(InPosition);
+
+    // Transform
+    float4 WorldPos = mul(float4(DisplacedPos, 1.0), Primitive.LocalToWorld);
+    OutPosition = mul(WorldPos, View.ViewProjectionMatrix);
+    OutWorldPosition = WorldPos.xyz;
+    OutWorldNormal = normalize(mul(float4(InNormal, 0), Primitive.LocalToWorld).xyz);
+    OutUV = InUV;
+    OutLocalPosition = InPosition;
+}
+
+// ============================================================
+// Pixel Shader — Фотосфера
+// ============================================================
+float4 MainPS(
+    float4 SvPosition : SV_POSITION,
+    float3 WorldPosition : TEXCOORD0,
+    float3 WorldNormal : TEXCOORD1,
+    float2 UV : TEXCOORD2,
+    float3 LocalPosition : TEXCOORD3
+) : SV_Target0
+{
+    float3 Normal = normalize(WorldNormal);
+    float3 ViewDir = normalize(CameraPosition - WorldPosition);
+
+    // ============================================================
+    // 1. Базовый цвет из температуры чёрного тела
+    // ============================================================
+    float3 BaseColor = BlackbodyColor(Temperature);
+
+    // ============================================================
+    // 2. Грануляция
+    // ============================================================
+    float3 GranulationColor = ComputeGranulation(Normal, LocalPosition);
+    float3 Color = BaseColor * GranulationColor;
+
+    // ============================================================
+    // 3. Солнечные пятна
+    // ============================================================
+    SunspotResult SpotResult = ComputeAllSunspots(Normal, LocalPosition);
+    Color *= SpotResult.DarkeningFactor;
+    Color *= SpotResult.ColorModifier;
+
+    // Факелы (добавочная яркость)
+    float CosAngle = dot(Normal, ViewDir);
+    float FaculaeVisibility = 1.0 - saturate(CosAngle); // Видны у лимба
+    Color += Color * SpotResult.FaculaeFactor * FaculaeVisibility * 0.3;
+
+    // ============================================================
+    // 4. Потемнение к краю (Limb Darkening)
+    // ============================================================
+    float LimbFactor = LimbDarkeningQuadratic(CosAngle, LimbDarkeningCoeff, LimbDarkeningCoeff * 0.3);
+
+    // Wavelength-dependent limb darkening (более реалистичное)
+    float3 LimbColor;
+    LimbColor.r = LimbDarkeningWavelength(CosAngle, 630.0); // Красный
+    LimbColor.g = LimbDarkeningWavelength(CosAngle, 530.0); // Зелёный
+    LimbColor.b = LimbDarkeningWavelength(CosAngle, 460.0); // Синий
+    Color *= LimbColor;
+
+    // ============================================================
+    // 5. Мелкомасштабная турбулентность
+    // ============================================================
+    float Turbulence = FBM3D(LocalPosition * 0.1 + float3(Time * 0.02, 0, 0), 4, 2.0, 0.5);
+    Color *= 1.0 + Turbulence * 0.03;
+
+    // ============================================================
+    // 6. Магнитная активность (яркие сетки)
+    // ============================================================
+    if (ActivityLevel > 0.3)
+    {
+        float MagneticNetwork = SimplexNoise3D(normalize(LocalPosition) * 20.0 +
+                                                float3(Time * 0.01, 0, 0));
+        MagneticNetwork = saturate(MagneticNetwork * 3.0 - 2.0);
+        Color += Color * MagneticNetwork * ActivityLevel * 0.1;
+    }
+
+    // ============================================================
+    // 7. Финальное излучение (Emissive)
+    // ============================================================
+    float3 Emissive = Color * EmissiveIntensity;
+
+    // HDR output
+    return float4(Emissive, 1.0);
+}
