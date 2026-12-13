@@ -510,7 +510,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildObjectBar()
 		return SNew(SButton)
 			.IsEnabled(bEnabled)
 			.ContentPadding(FMargin(10, 3))
-			.OnClicked_Lambda([this, Index](FReply)
+			.OnClicked_Lambda([this, Index]()
 			{
 				ActiveObject = Index;
 				return FReply::Handled();
@@ -586,7 +586,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTree()
 
 		TSharedRef<SButton> Btn = SNew(SButton)
 			.ContentPadding(FMargin(8, 2))
-			.OnClicked_Lambda([this, Tab](FReply)
+			.OnClicked_Lambda([this, Tab]()
 			{
 				SetActiveTab(Tab);
 				return FReply::Handled();
@@ -789,7 +789,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 			0.5f, EValueFmt::Dec2, TEXT(""),
 			Scalar(TEXT("Activity")), TEXT("Activity")));
 		AddR(AddSliderRow(TEXT("Яркость (Emissive)"), 0.0f, 5.0f, false,
-			C.EmissiveIntensity, EValueFmt::Dec2, TEXT(""),
+			1.0f, EValueFmt::Dec2, TEXT(""),
 			Scalar(TEXT("EmissiveIntensity")), TEXT("EmissiveIntensity")));
 		AddR(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
 			C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/с"),
@@ -1003,21 +1003,21 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(0); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(0); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("CalmSun")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(1); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(1); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("ActiveSun")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(2); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(2); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("SolarMaximum")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
@@ -1028,21 +1028,21 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(3); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(3); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("RedDwarf")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(4); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(4); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("BlueGiant")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f)
 				[
 					SNew(SButton).ContentPadding(FMargin(6, 3))
-					.OnClicked_Lambda([this](FReply) { ApplySunPreset(5); return FReply::Handled(); })
+					.OnClicked_Lambda([this]() { ApplySunPreset(5); return FReply::Handled(); })
 					[SNew(STextBlock).Text(FText::FromString(TEXT("RedGiant")))
 						.Font(PanelFont(TEXT("Regular"), 10))]
 				]
