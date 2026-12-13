@@ -8,6 +8,7 @@
 #include "EngineUtils.h"            // TActorIterator
 #include "UObject/UObjectIterator.h"// TObjectIterator
 #include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
@@ -41,6 +42,12 @@ void UAdminPanelWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	FindActors();
+
+	// Перехват непривязанных клавиш: в режиме мыши игра не получает ввод,
+	// IsInputKeyDown(F1) замерзает — Slate остаётся единственным путём.
+	// CreateUObject: делегат сам отвалится при уничтожении виджета.
+	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(
+		FSlateApplication::FOnKeyEvent::CreateUObject(this, &UAdminPanelWidget::OnUnhandledKeyDown));
 }
 
 void UAdminPanelWidget::NativeDestruct()
@@ -50,6 +57,8 @@ void UAdminPanelWidget::NativeDestruct()
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
+	// Снять свой перехват (пустой делегат = «не перехватываем ничего»).
+	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(FSlateApplication::FOnKeyEvent());
 	Super::NativeDestruct();
 }
 
@@ -76,6 +85,13 @@ TSharedRef<SWidget> UAdminPanelWidget::RebuildWidget()
 	}
 
 	RootPanel = BuildContent();
+
+	// Стартовое состояние — панель скрыта (F1 откроет её с режимом мыши).
+	if (PanelState == EPanelState::Hidden)
+	{
+		RootPanel->SetVisibility(EVisibility::Collapsed);
+	}
+
 	return RootPanel.ToSharedRef();
 }
 
@@ -233,18 +249,25 @@ void UAdminPanelWidget::ExitMouseMode()
 	}
 }
 
-// ── F1: цикл показать → режим мыши → скрыть ────────────────────────────────
+// ── F1: открыть панель (указатель) / закрыть (ракета) ──────────────────────
 
 void UAdminPanelWidget::HandleToggle()
 {
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
-	if (!PC)
+
+	// Два источника F1:
+	//  - ввод игры (обычный режим; в режиме мыши он заморожен);
+	//  - Slate-перехват непривязанных клавиш (работает всегда).
+	// В режиме мыши IsInputKeyDown НЕ опрашиваем: его состояние заморожено
+	// на момент входа (F1 ещё зажата) и сломало бы edge-детект.
+	bool bDown = bF1SlatePressed;
+	bF1SlatePressed = false;
+	if (PanelState != EPanelState::Mouse && PC)
 	{
-		return;
+		bDown = bDown || PC->IsInputKeyDown(EKeys::F1);
 	}
-	// F1 опрашиваем через ввод игры — так уже работает в RocketActor.
-	const bool bDown = PC->IsInputKeyDown(EKeys::F1);
+
 	const bool bPressed = bDown && !bF1WasDown;
 	bF1WasDown = bDown;
 	if (!bPressed)
@@ -254,12 +277,16 @@ void UAdminPanelWidget::HandleToggle()
 
 	switch (PanelState)
 	{
-	case EPanelState::Visible: // показана → режим мыши
+	case EPanelState::Hidden: // F1 → открыть панель, управление — указателю
+		if (RootPanel.IsValid())
+		{
+			RootPanel->SetVisibility(EVisibility::Visible);
+		}
 		EnterMouseMode();
 		PanelState = EPanelState::Mouse;
 		break;
 
-	case EPanelState::Mouse:   // режим мыши → скрыта (обычный режим)
+	case EPanelState::Mouse:  // F1 → закрыть панель, управление — ракете
 		ExitMouseMode();
 		if (RootPanel.IsValid())
 		{
@@ -267,15 +294,17 @@ void UAdminPanelWidget::HandleToggle()
 		}
 		PanelState = EPanelState::Hidden;
 		break;
-
-	case EPanelState::Hidden:  // скрыта → показана (обычный режим)
-		if (RootPanel.IsValid())
-		{
-			RootPanel->SetVisibility(EVisibility::Visible);
-		}
-		PanelState = EPanelState::Visible;
-		break;
 	}
+}
+
+bool UAdminPanelWidget::OnUnhandledKeyDown(const FKeyEvent& KeyEvent)
+{
+	if (KeyEvent.GetKey() == EKeys::F1)
+	{
+		bF1SlatePressed = true;
+		return true; // F1 перехвачен
+	}
+	return false; // чужие клавиши — дальше, как есть
 }
 
 // ── Диапазоны: линейный и логарифмический ───────────────────────────────────
@@ -440,7 +469,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(TEXT("F1 — цикл: показать панель → мышь → скрыть")))
+				.Text(FText::FromString(TEXT("F1 — открыть панель (указатель) · F1 — закрыть (ракета)")))
 				.Font(PanelFont(TEXT("Regular"), 10))
 				.ColorAndOpacity(kDimColor)
 			]

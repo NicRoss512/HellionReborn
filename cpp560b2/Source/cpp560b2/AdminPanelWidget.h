@@ -5,10 +5,12 @@
 // в реальном времени (компонент SunStarVisual живёт в плагине, панель только зовёт
 // его геттеры и Set-методы).
 //
-// Управление:
-//   F1 — цикл: показать панель → режим мыши (курсор + ввод в Slate для
-//         ползунков) → скрыть панель. В режиме мыши игра не получает ни
-//         мышь, ни клавиши; выход возвращает прежний режим ввода.
+// Управление — двухпозиционный переключатель на F1:
+//   F1 — открыть панель: управление переходит указателю (курсор + ввод в
+//         Slate для ползунков), игра не получает ни мышь, ни клавиши;
+//   F1 — закрыть панель: управление возвращается ракете / обычному режиму.
+//   F1 ловится двумя путями: ввод игры (обычный режим) и Slate-перехват
+//   непривязанных клавиш (в режиме мыши ввод игры заморожен).
 //
 // Реализация: чистый Slate внутри RebuildWidget (без бейкенда UMG и без
 // контент-виджетов). Опрос состояния — по тику FTSTicker (работает и когда
@@ -95,6 +97,10 @@ private:
 	void ExitMouseMode();
 	void HandleToggle();
 
+	// Глобальный Slate-перехват непривязанных клавиш: единственный путь
+	// увидеть F1, пока ввод игры заморожен (режим мыши / FInputModeUIOnly).
+	bool OnUnhandledKeyDown(const FKeyEvent& KeyEvent);
+
 	// Помощники диапазонов
 	float TToValue(const FSliderRow& R, float T) const;
 	float ValueToT(const FSliderRow& R, float V) const;
@@ -108,10 +114,11 @@ private:
 	bool bSavedCursorVisible = false;
 	bool bWeDisabledRocket = false;
 
-	// Цикл F1: показана → режим мыши → скрыта
-	enum class EPanelState : uint8 { Visible, Mouse, Hidden };
-	EPanelState PanelState = EPanelState::Visible;
+	// Два состояния F1: скрыта ⇄ режим мыши (панель открыта)
+	enum class EPanelState : uint8 { Hidden, Mouse };
+	EPanelState PanelState = EPanelState::Hidden;
 	bool bF1WasDown = false;
+	bool bF1SlatePressed = false; // нажатие F1, пойманное Slate-перехватом
 
 	// Масштабы оболочек (члены — переживают пересборку Slate)
 	float ShellChromo = 1.05f;

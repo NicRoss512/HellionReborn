@@ -154,7 +154,7 @@ void AStart::BeginPlay()
         if (UAdminPanelWidget* Panel = CreateWidget<UAdminPanelWidget>(PC))
         {
             Panel->AddToViewport();
-            UE_LOG(LogTemp, Log, TEXT("Admin panel: F1 cycle — show, mouse mode, hide"));
+            UE_LOG(LogTemp, Log, TEXT("Admin panel: F1 — open (pointer control) / close (game control)"));
         }
     }
 }
