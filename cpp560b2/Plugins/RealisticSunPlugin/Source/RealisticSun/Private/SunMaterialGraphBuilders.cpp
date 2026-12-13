@@ -187,7 +187,10 @@ static FString BuildSurfaceLayerCode()
 	return Code;
 }
 
-	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Corona CameraDir"));
+static FString BuildCoronaLayerCode()
+{
+	FString Code = LoadMat(TEXT("Corona"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos)"), TEXT("Corona CameraDir"));
 	Code = ReplaceOrWarn(Code,
 		TEXT("FBM(dir * 5.0 + float3(0, 0, Time * 0.01), 4, 2.0, 0.5)"),
 		TEXT("FBM(dir * 5.0 + float3(0, 0, Time * 0.01), effectiveOctaves, 2.0, 0.5)"),
@@ -199,14 +202,14 @@ static FString BuildSurfaceLayerCode()
 static FString BuildChromosphereLayerCode()
 {
 	FString Code = LoadMat(TEXT("Chromosphere"));
-	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Chromosphere CameraDir"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos)"), TEXT("Chromosphere CameraDir"));
 	return WithReturn(PrependLOD(Code));
 }
 
 static FString BuildProminenceLayerCode()
 {
 	FString Code = LoadMat(TEXT("Prominences"));
-	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Prominence CameraDir"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos)"), TEXT("Prominence CameraDir"));
 	return WithReturn(PrependLOD(Code));
 }
 
@@ -239,7 +242,7 @@ static FString BuildOpticalLayerCode()
 static FString BuildGlowLayerCode()
 {
 	FString Code = LoadMat(TEXT("Glow"));
-	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Glow CameraDir"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos)"), TEXT("Glow CameraDir"));
 	return WithReturn(PrependLOD(Code));
 }
 
