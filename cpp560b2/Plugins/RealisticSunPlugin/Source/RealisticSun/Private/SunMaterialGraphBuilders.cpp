@@ -29,7 +29,6 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionViewSize.h"
-#include "Materials/MaterialExpressionCameraWorldPos.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Interfaces/IPluginManager.h"
@@ -90,7 +89,7 @@ static FString PrependLOD(FString Code)
 {
 	FString LOD;
 	LOD += TEXT("// --- DistanceLOD (Mat_DistanceLOD) ---\n");
-	LOD += TEXT("float lodDist = length(WorldPos - CameraWorldPos);\n");
+	LOD += TEXT("float lodDist = length(WorldPos - CameraWorldPos.xyz);\n");
 	LOD += TEXT("float lodFactor = saturate((lodDist - LODNear) / max(LODFar - LODNear, 1.0));\n");
 	LOD += TEXT("float effectiveDetail = lerp(1.0, 0.3, lodFactor);\n");
 	LOD += TEXT("int effectiveOctaves = (int)lerp(6, 2, lodFactor);\n");
@@ -188,9 +187,7 @@ static FString BuildSurfaceLayerCode()
 	return Code;
 }
 
-static FString BuildCoronaLayerCode()
-{
-	FString Code = LoadMat(TEXT("Corona"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Corona CameraDir"));
 	Code = ReplaceOrWarn(Code,
 		TEXT("FBM(dir * 5.0 + float3(0, 0, Time * 0.01), 4, 2.0, 0.5)"),
 		TEXT("FBM(dir * 5.0 + float3(0, 0, Time * 0.01), effectiveOctaves, 2.0, 0.5)"),
@@ -201,12 +198,16 @@ static FString BuildCoronaLayerCode()
 
 static FString BuildChromosphereLayerCode()
 {
-	return WithReturn(PrependLOD(LoadMat(TEXT("Chromosphere"))));
+	FString Code = LoadMat(TEXT("Chromosphere"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Chromosphere CameraDir"));
+	return WithReturn(PrependLOD(Code));
 }
 
 static FString BuildProminenceLayerCode()
 {
-	return WithReturn(PrependLOD(LoadMat(TEXT("Prominences"))));
+	FString Code = LoadMat(TEXT("Prominences"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Prominence CameraDir"));
+	return WithReturn(PrependLOD(Code));
 }
 
 static FString BuildOpticalLayerCode()
@@ -237,7 +238,9 @@ static FString BuildOpticalLayerCode()
 
 static FString BuildGlowLayerCode()
 {
-	return WithReturn(PrependLOD(LoadMat(TEXT("Glow"))));
+	FString Code = LoadMat(TEXT("Glow"));
+	Code = ReplaceOrWarn(Code, TEXT("CameraDir"), TEXT("normalize(CameraDir - WorldPos))"), TEXT("Glow CameraDir"));
+	return WithReturn(PrependLOD(Code));
 }
 
 static FString BuildFlareLayerCode()
@@ -315,7 +318,6 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraph(UMaterial* Materi
 	UMaterialExpressionScalarParameter* DebugParam = AddScalarParameter(Material, TEXT("DebugMode"), 0.0f, FVector2D(-600, 1860), TEXT("Debug"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 1980), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 2100), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString SurfaceHLSL = BuildSurfaceLayerCode();
 
@@ -357,7 +359,7 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraph(UMaterial* Materi
 		SurfaceNode->Inputs[18].Input.Expression = DebugParam;
 		SurfaceNode->Inputs[19].Input.Expression = LODNearParam;
 		SurfaceNode->Inputs[20].Input.Expression = LODFarParam;
-		SurfaceNode->Inputs[21].Input.Expression = CameraWorldPosNode;
+		SurfaceNode->Inputs[21].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
@@ -401,7 +403,6 @@ void URealisticSunMaterialGenerator::BuildCoronaMaterialGraph(UMaterial* Materia
 	UMaterialExpressionScalarParameter* ActivityParam = AddScalarParameter(Material, TEXT("Activity"), 0.5f, FVector2D(-600, 1740), TEXT("Sun Physics"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 1860), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1980), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString CoronaHLSL = BuildCoronaLayerCode();
 
@@ -442,7 +443,7 @@ void URealisticSunMaterialGenerator::BuildCoronaMaterialGraph(UMaterial* Materia
 		CoronaNode->Inputs[17].Input.Expression = ActivityParam;
 		CoronaNode->Inputs[18].Input.Expression = LODNearParam;
 		CoronaNode->Inputs[19].Input.Expression = LODFarParam;
-		CoronaNode->Inputs[20].Input.Expression = CameraWorldPosNode;
+		CoronaNode->Inputs[20].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
@@ -480,7 +481,6 @@ void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraph(UMaterial* M
 	UMaterialExpressionScalarParameter* SpiculeHeightParam = AddScalarParameter(Material, TEXT("SpiculeHeight"), 0.03f, FVector2D(-600, 780), TEXT("Chromosphere"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 900), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1020), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString ChromosphereHLSL = BuildChromosphereLayerCode();
 
@@ -511,7 +511,7 @@ void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraph(UMaterial* M
 		ChromosphereNode->Inputs[9].Input.Expression = SpiculeHeightParam;
 		ChromosphereNode->Inputs[10].Input.Expression = LODNearParam;
 		ChromosphereNode->Inputs[11].Input.Expression = LODFarParam;
-		ChromosphereNode->Inputs[12].Input.Expression = CameraWorldPosNode;
+		ChromosphereNode->Inputs[12].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
@@ -552,7 +552,6 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Mat
 	UMaterialExpressionScalarParameter* TurbParam = AddScalarParameter(Material, TEXT("Turbulence"), 0.4f, FVector2D(-600, 1140), TEXT("Prominence"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 1260), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1380), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString ProminenceHLSL = BuildProminenceLayerCode();
 
@@ -586,7 +585,7 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Mat
 		ProminenceNode->Inputs[11].Input.Expression = TurbParam;
 		ProminenceNode->Inputs[12].Input.Expression = LODNearParam;
 		ProminenceNode->Inputs[13].Input.Expression = LODFarParam;
-		ProminenceNode->Inputs[14].Input.Expression = CameraWorldPosNode;
+		ProminenceNode->Inputs[14].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
@@ -710,7 +709,6 @@ void URealisticSunMaterialGenerator::BuildGlowMaterialGraph(UMaterial* Material,
 	UMaterialExpressionScalarParameter* TempParam = AddScalarParameter(Material, TEXT("SurfaceTemperature"), 5778.0f, FVector2D(-600, 780), TEXT("Sun Physics"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 900), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1020), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString GlowHLSL = BuildGlowLayerCode();
 
@@ -741,7 +739,7 @@ void URealisticSunMaterialGenerator::BuildGlowMaterialGraph(UMaterial* Material,
 		GlowNode->Inputs[9].Input.Expression = TempParam;
 		GlowNode->Inputs[10].Input.Expression = LODNearParam;
 		GlowNode->Inputs[11].Input.Expression = LODFarParam;
-		GlowNode->Inputs[12].Input.Expression = CameraWorldPosNode;
+		GlowNode->Inputs[12].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
@@ -840,7 +838,6 @@ void URealisticSunMaterialGenerator::BuildCMEMaterialGraph(UMaterial* Material, 
 	UMaterialExpressionScalarParameter* RopeParam = AddScalarParameter(Material, TEXT("FluxRopeVisibility"), 1.0f, FVector2D(-600, 1260), TEXT("CME"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 1380), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1500), TEXT("LOD"));
-	UMaterialExpressionCameraWorldPos* CameraWorldPosNode = MakeExpr<UMaterialExpressionCameraWorldPos>(Material, FVector2D(-600, 2220));
 
 	FString CMEHLSL = BuildCMELayerCode();
 
@@ -876,7 +873,7 @@ void URealisticSunMaterialGenerator::BuildCMEMaterialGraph(UMaterial* Material, 
 		CMENode->Inputs[13].Input.Expression = RopeParam;
 		CMENode->Inputs[14].Input.Expression = LODNearParam;
 		CMENode->Inputs[15].Input.Expression = LODFarParam;
-		CMENode->Inputs[16].Input.Expression = CameraWorldPosNode;
+		CMENode->Inputs[16].Input.Expression = CameraPosParam;
 	}
 
 #if WITH_EDITOR
