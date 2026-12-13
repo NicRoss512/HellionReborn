@@ -289,9 +289,43 @@ void USunStarVisualComponent::SetShellScales(float ChromosphereScale, float Prom
 
 void USunStarVisualComponent::SetPostProcessEnabled(bool bEnabled)
 {
-	if (PPBlendable.IsValid())
-	{
-		PPBlendable->Weight = bEnabled ? 1.0f : 0.0f;
-	}
 	Config.bEnablePostProcess = bEnabled;
+
+	// Объём мог не создаться на старте (Config.bEnablePostProcess == false).
+	if (bEnabled && !PPVolume && OpticalMID)
+	{
+		if (UWorld* W = GetWorld())
+		{
+			AActor* Owner = GetOwner();
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = Owner;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			PPVolume = W->SpawnActor<APostProcessVolume>(
+				Owner ? Owner->GetActorLocation() : FVector::ZeroVector,
+				FRotator::ZeroRotator, SpawnParams);
+			if (PPVolume)
+			{
+				PPVolume->bUnbound = true;
+			}
+		}
+	}
+
+	if (!PPVolume || !OpticalMID)
+	{
+		return;
+	}
+
+	// Вес blendable: ищем добавленный в BuildStar элемент по его MID.
+	for (FWeightedBlendable& B : PPVolume->Settings.WeightedBlendables.Array)
+	{
+		if (B.Object == OpticalMID)
+		{
+			B.Weight = bEnabled ? 1.0f : 0.0f;
+			return;
+		}
+	}
+	if (bEnabled)
+	{
+		PPVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, OpticalMID));
+	}
 }
