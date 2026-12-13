@@ -42,13 +42,24 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
+	/** Формат значения ползунка. Только литералы: UE5.6 Printf/Sprintf отвергают
+	 *  runtime-строки (static_assert на литерал формата). */
+	enum class EValueFmt : uint8
+	{
+		Dec0, // %.0f
+		Dec2, // %.2f
+		G4,   // %.4g
+		Exp3, // %.3e
+		G3    // %.3g
+	};
+
 	/** Одна строка-ползунок: параметры диапазона, виджеты и что делать при изменении. */
 	struct FSliderRow
 	{
 		float Min = 0.0f;
 		float Max = 1.0f;
 		bool bLog = false;        // логарифмическая шкала (для порядковых величин)
-		FString Format;           // printf-формат значения
+		EValueFmt Fmt = EValueFmt::Dec2; // формат значения
 		FString Unit;             // единица измерения в подписи
 		float LastT = 0.0f;       // последнее применённое положение (0..1)
 		TSharedPtr<SSlider> Slider;
@@ -68,7 +79,7 @@ private:
 	TSharedRef<SWidget> BuildContent();
 	TSharedRef<SWidget> SectionHeader(const FString& Title);
 	TSharedRef<SWidget> AddSliderRow(const FString& Label, float InMin, float InMax,
-		bool bInLog, float Initial, const FString& InFormat, const FString& InUnit,
+		bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
 		TFunction<void(float)> InApply);
 	TSharedRef<SWidget> AddCheckRow(const FString& Label, bool bInitial,
 		TFunction<void(bool)> InApply);

@@ -20,7 +20,6 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "InputCoreTypes.h"
-#include "Misc/CString.h"           // FCString::Sprintf
 
 // ── Мелкие помощники Slate ───────────────────────────────────────────────────
 
@@ -285,11 +284,16 @@ float UAdminPanelWidget::ValueToT(const FSliderRow& R, float V) const
 
 FString UAdminPanelWidget::FormatValue(const FSliderRow& R, float V) const
 {
-	// UE5.6: FString::Printf требует формат-литерал — для runtime-строки нужен
-	// классический Sprintf.
-	TCHAR Buf[64];
-	FCString::Sprintf(Buf, *R.Format, V);
-	return FString(Buf) + R.Unit;
+	// Все форматы — литералы: UE5.6 не принимает в Printf/Sprintf runtime-строки.
+	switch (R.Fmt)
+	{
+	case EValueFmt::Dec0: return FString::Printf(TEXT("%.0f"), V) + R.Unit;
+	case EValueFmt::Dec2: return FString::Printf(TEXT("%.2f"), V) + R.Unit;
+	case EValueFmt::G4:   return FString::Printf(TEXT("%.4g"), V) + R.Unit;
+	case EValueFmt::Exp3: return FString::Printf(TEXT("%.3e"), V) + R.Unit;
+	case EValueFmt::G3:   return FString::Printf(TEXT("%.3g"), V) + R.Unit;
+	}
+	return FString();
 }
 
 // ── Сборка Slate ─────────────────────────────────────────────────────────────
@@ -303,14 +307,14 @@ TSharedRef<SWidget> UAdminPanelWidget::SectionHeader(const FString& Title)
 }
 
 TSharedRef<SWidget> UAdminPanelWidget::AddSliderRow(const FString& Label, float InMin, float InMax,
-	bool bInLog, float Initial, const FString& InFormat, const FString& InUnit,
+	bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
 	TFunction<void(float)> InApply)
 {
 	FSliderRow R;
 	R.Min = InMin;
 	R.Max = InMax;
 	R.bLog = bInLog;
-	R.Format = InFormat;
+	R.Fmt = InFmt;
 	R.Unit = InUnit;
 	R.Apply = MoveTemp(InApply);
 	R.LastT = ValueToT(R, Initial);
@@ -439,19 +443,19 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("ФОТОСФЕРА")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
-						C.SurfaceTemperature, TEXT("%.0f"), TEXT(" K"),
+						C.SurfaceTemperature, EValueFmt::Dec0, TEXT(" K"),
 						Scalar(TEXT("SurfaceTemperature"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
-						C.GranulationScale, TEXT("%.2f"), TEXT("×"),
+						C.GranulationScale, EValueFmt::Dec2, TEXT("×"),
 						Scalar(TEXT("GranulationScale"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
-						C.GranulationContrast, TEXT("%.2f"), TEXT(""),
+						C.GranulationContrast, EValueFmt::Dec2, TEXT(""),
 						Scalar(TEXT("GranulationContrast"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
-						C.RotationSpeedDegPerSec, TEXT("%.4g"), TEXT(" °/с"),
+						C.RotationSpeedDegPerSec, EValueFmt::G4,   TEXT(" °/с"),
 						Scalar(TEXT("RotationSpeed"))) ]
 
 					// СЛОИ
@@ -459,11 +463,11 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("СЛОИ")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Хромосфера: яркость"), 0.0f, 3.0f, false,
-						C.ChromosphereIntensity, TEXT("%.2f"), TEXT(""),
+						C.ChromosphereIntensity, EValueFmt::Dec2, TEXT(""),
 						Scalar(TEXT("ChromosphereIntensity"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Протуберанцы: яркость"), 0.0f, 3.0f, false,
-						C.ProminenceIntensity, TEXT("%.2f"), TEXT(""),
+						C.ProminenceIntensity, EValueFmt::Dec2, TEXT(""),
 						Scalar(TEXT("ProminenceIntensity"))) ]
 
 					// КОРОНА
@@ -471,15 +475,15 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("КОРОНА")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона: яркость"), 0.0f, 3.0f, false,
-						C.CoronaIntensity, TEXT("%.2f"), TEXT(""),
+						C.CoronaIntensity, EValueFmt::Dec2, TEXT(""),
 						Scalar(TEXT("CoronaIntensity"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона: охват"), 1.0f, 6.0f, false,
-						C.CoronaExtent, TEXT("%.2f"), TEXT("×"),
+						C.CoronaExtent, EValueFmt::Dec2, TEXT("×"),
 						Scalar(TEXT("CoronaExtent"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона: температура"), 1.0e4f, 1.0e8f, true,
-						C.CoronaTemperature, TEXT("%.3g"), TEXT(" K"),
+						C.CoronaTemperature, EValueFmt::G3,   TEXT(" K"),
 						Scalar(TEXT("CoronaTemperature"))) ]
 
 					// ОБОЛОЧКИ (масштаб)
@@ -487,7 +491,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("ОБОЛОЧКИ (МАСШТАБ ОТ РАДИУСА)")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
-						ShellChromo, TEXT("%.2f"), TEXT("×"),
+						ShellChromo, EValueFmt::Dec2, TEXT("×"),
 						[this, W](float V)
 						{
 							ShellChromo = V;
@@ -498,7 +502,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
-						ShellProm, TEXT("%.2f"), TEXT("×"),
+						ShellProm, EValueFmt::Dec2, TEXT("×"),
 						[this, W](float V)
 						{
 							ShellProm = V;
@@ -509,7 +513,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
-						ShellCorona, TEXT("%.2f"), TEXT("×"),
+						ShellCorona, EValueFmt::Dec2, TEXT("×"),
 						[this, W](float V)
 						{
 							ShellCorona = V;
@@ -524,7 +528,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("СВЕТ")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Интенсивность"), 1.0e12f, 1.0e22f, true,
-						(float)C.LightIntensity, TEXT("%.3e"), TEXT(" cd"),
+						(float)C.LightIntensity, EValueFmt::Exp3, TEXT(" cd"),
 						[W](float V)
 						{
 							if (USunStarVisualComponent* Comp = W.Get())
@@ -537,7 +541,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Радиус затухания"), 1.0e6f, 1.0e22f, true,
-						(float)C.LightAttenuationRadius, TEXT("%.3e"), TEXT(""),
+						(float)C.LightAttenuationRadius, EValueFmt::Exp3, TEXT(""),
 						[W](float V)
 						{
 							if (USunStarVisualComponent* Comp = W.Get())
@@ -578,7 +582,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					[ SectionHeader(TEXT("ЭФФЕКТЫ")) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
-						C.GodRayIntensity, TEXT("%.2f"), TEXT(""),
+						C.GodRayIntensity, EValueFmt::Dec2, TEXT(""),
 						Scalar(TEXT("GodRayIntensity"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
 					[ AddCheckRow(TEXT("Пост-процесс солнца"), C.bEnablePostProcess,
