@@ -693,13 +693,13 @@ void UMaterialBuilderPanel::ApplySunPreset(int32 Index)
 		}
 		const FName P(E.Param);
 
-		// 1) во все MID звезды
+		// шаг 1: во все MID звезды
 		if (Comp)
 		{
 			Comp->SetMaterialScalar(P, E.Value);
 		}
 
-		// 2) синхронизация слайдера (если параметр отображается в панели)
+		// шаг 2: синхронизация слайдера (если параметр отображается в панели)
 		for (FSliderRow& Row : Sliders)
 		{
 			if (Row.Param == P && Row.Value.IsValid())
