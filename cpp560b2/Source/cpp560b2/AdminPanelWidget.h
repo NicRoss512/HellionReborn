@@ -6,9 +6,9 @@
 // его геттеры и Set-методы).
 //
 // Управление:
-//   F1  — показать/скрыть панель;
-//   ALT — зажат: отдать управление указателю (курсор + ввод в Slate);
-//         отпущен: вернуть управление ракете / режим камеры.
+//   F1 — цикл: показать панель → режим мыши (курсор + ввод в Slate для
+//         ползунков) → скрыть панель. В режиме мыши игра не получает ни
+//         мышь, ни клавиши; выход возвращает прежний режим ввода.
 //
 // Реализация: чистый Slate внутри RebuildWidget (без бейкенда UMG и без
 // контент-виджетов). Опрос состояния — по тику FTSTicker (работает и когда
@@ -91,7 +91,8 @@ private:
 	bool TickPanel(float DeltaTime);
 	void PollSliders();
 	void PollChecks();
-	void HandleAlt();
+	void EnterMouseMode();
+	void ExitMouseMode();
 	void HandleToggle();
 
 	// Помощники диапазонов
@@ -103,15 +104,14 @@ private:
 	TWeakObjectPtr<USunStarVisualComponent> Star;
 	TWeakObjectPtr<ARocketActor> Rocket;
 
-	// Состояние ALT (восстановление после отпускания)
-	bool bAltWasDown = false;
+	// Режим мыши (F1): восстановление прежнего состояния при выходе
 	bool bSavedCursorVisible = false;
-	bool bSavedRocketControls = false;
 	bool bWeDisabledRocket = false;
 
-	// Состояние F1
+	// Цикл F1: показана → режим мыши → скрыта
+	enum class EPanelState : uint8 { Visible, Mouse, Hidden };
+	EPanelState PanelState = EPanelState::Visible;
 	bool bF1WasDown = false;
-	bool bPanelHidden = false;
 
 	// Масштабы оболочек (члены — переживают пересборку Slate)
 	float ShellChromo = 1.05f;

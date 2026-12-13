@@ -8,7 +8,6 @@
 #include "EngineUtils.h"            // TActorIterator
 #include "UObject/UObjectIterator.h"// TObjectIterator
 #include "GameFramework/PlayerController.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
@@ -118,7 +117,6 @@ bool UAdminPanelWidget::TickPanel(float /*DeltaTime*/)
 		FindActors();
 	}
 
-	HandleAlt();
 	HandleToggle();
 	PollSliders();
 	PollChecks();
@@ -175,71 +173,67 @@ void UAdminPanelWidget::PollChecks()
 	}
 }
 
-// ── ALT: отдать управление указателю ────────────────────────────────────────
+// ── Режим мыши (F1): весь ввод — указателю ──────────────────────────────────
 
-void UAdminPanelWidget::HandleAlt()
+void UAdminPanelWidget::EnterMouseMode()
 {
 	UWorld* W = GetWorld();
 	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 	if (!PC)
 	{
-		bAltWasDown = false;
 		return;
 	}
 
-	const bool bDown = FSlateApplication::Get().GetModifierKeys().IsAltDown();
+	bSavedCursorVisible = PC->bShowMouseCursor;
 
-	if (bDown && !bAltWasDown)
+	ARocketActor* Rk = Rocket.Get();
+	bWeDisabledRocket = false;
+	if (Rk && Rk->bControlsEnabled)
 	{
-		// ── ALT зажат: курсор + мышь в Slate ──
-		bAltWasDown = true;
-		bSavedCursorVisible = PC->bShowMouseCursor;
-
-		ARocketActor* Rk = Rocket.Get();
-		bSavedRocketControls = Rk ? Rk->bControlsEnabled : false;
-		bWeDisabledRocket = false;
-
-		if (Rk && Rk->bControlsEnabled)
-		{
-			Rk->bControlsEnabled = false; // страховка: мышь/клавиши ракеты
-			bWeDisabledRocket = true;
-		}
-
-		PC->bShowMouseCursor = true;
-		// Весь ввод — указателю: игра (мышь NavCam, клавиши, дельта) не получает
-		// ничего, Slate получает всё. SetIgnoreMouseInput в UE5.6 нет.
-		PC->SetInputMode(FInputModeUIOnly());
+		Rk->bControlsEnabled = false; // страховка: мышь/клавиши ракеты
+		bWeDisabledRocket = true;
 	}
-	else if (!bDown && bAltWasDown)
+
+	PC->bShowMouseCursor = true;
+	// Весь ввод — указателю: игра (мышь NavCam, клавиши, дельта) не получает
+	// ничего, Slate получает всё. SetIgnoreMouseInput в UE5.6 нет.
+	PC->SetInputMode(FInputModeUIOnly());
+}
+
+void UAdminPanelWidget::ExitMouseMode()
+{
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC)
 	{
-		// ── ALT отпущен: вернуть как было ──
-		bAltWasDown = false;
+		return;
+	}
 
-		if (bWeDisabledRocket)
+	if (bWeDisabledRocket)
+	{
+		if (ARocketActor* Rk = Rocket.Get())
 		{
-			if (ARocketActor* Rk = Rocket.Get())
-			{
-				Rk->bControlsEnabled = true;
-			}
+			Rk->bControlsEnabled = true;
 		}
+		bWeDisabledRocket = false;
+	}
 
-		PC->bShowMouseCursor = bSavedCursorVisible;
-		if (bSavedCursorVisible)
-		{
-			FInputModeGameAndUI M;
-			M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			M.SetHideCursorDuringCapture(false);
-			PC->SetInputMode(M);
-		}
-		else
-		{
-			FInputModeGameOnly M;
-			PC->SetInputMode(M);
-		}
+	PC->bShowMouseCursor = bSavedCursorVisible;
+	if (bSavedCursorVisible)
+	{
+		FInputModeGameAndUI M;
+		M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		M.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(M);
+	}
+	else
+	{
+		FInputModeGameOnly M;
+		PC->SetInputMode(M);
 	}
 }
 
-// ── F1: скрыть/показать панель ───────────────────────────────────────────────
+// ── F1: цикл показать → режим мыши → скрыть ────────────────────────────────
 
 void UAdminPanelWidget::HandleToggle()
 {
@@ -251,15 +245,37 @@ void UAdminPanelWidget::HandleToggle()
 	}
 	// F1 опрашиваем через ввод игры — так уже работает в RocketActor.
 	const bool bDown = PC->IsInputKeyDown(EKeys::F1);
-	if (bDown && !bF1WasDown)
+	const bool bPressed = bDown && !bF1WasDown;
+	bF1WasDown = bDown;
+	if (!bPressed)
 	{
-		bPanelHidden = !bPanelHidden;
+		return;
+	}
+
+	switch (PanelState)
+	{
+	case EPanelState::Visible: // показана → режим мыши
+		EnterMouseMode();
+		PanelState = EPanelState::Mouse;
+		break;
+
+	case EPanelState::Mouse:   // режим мыши → скрыта (обычный режим)
+		ExitMouseMode();
 		if (RootPanel.IsValid())
 		{
-			RootPanel->SetVisibility(bPanelHidden ? EVisibility::Collapsed : EVisibility::Visible);
+			RootPanel->SetVisibility(EVisibility::Collapsed);
 		}
+		PanelState = EPanelState::Hidden;
+		break;
+
+	case EPanelState::Hidden:  // скрыта → показана (обычный режим)
+		if (RootPanel.IsValid())
+		{
+			RootPanel->SetVisibility(EVisibility::Visible);
+		}
+		PanelState = EPanelState::Visible;
+		break;
 	}
-	bF1WasDown = bDown;
 }
 
 // ── Диапазоны: линейный и логарифмический ───────────────────────────────────
@@ -424,7 +440,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(TEXT("F1 — скрыть/показать · ALT зажать — курсор и мышь · отпустить — ракете")))
+				.Text(FText::FromString(TEXT("F1 — цикл: показать панель → мышь → скрыть")))
 				.Font(PanelFont(TEXT("Regular"), 10))
 				.ColorAndOpacity(kDimColor)
 			]
