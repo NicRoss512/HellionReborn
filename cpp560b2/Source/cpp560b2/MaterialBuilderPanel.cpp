@@ -1,0 +1,1171 @@
+// MaterialBuilderPanel.cpp — реализация панели MaterialBuilder (см. MaterialBuilderPanel.h).
+
+#include "MaterialBuilderPanel.h"
+
+#include "SunStarVisual.h"          // компонент плагина RealisticSun
+#include "RocketActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"            // TActorIterator
+#include "UObject/UObjectIterator.h"// TObjectIterator
+#include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/NumericEntryBox.h" // TSharedNumericEntryBox (слайдер + числовой ввод)
+#include "Widgets/Text/STextBlock.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "InputCoreTypes.h"
+
+// ── Мелкие помощники Slate ───────────────────────────────────────────────────
+
+namespace
+{
+	FSlateFontInfo PanelFont(const TCHAR* Family, int32 Size)
+	{
+		return FCoreStyle::GetDefaultFontStyle(Family, Size);
+	}
+
+	const FLinearColor kAccent(1.0f, 0.85f, 0.4f);
+	const FLinearColor kValueColor(0.82f, 0.95f, 0.82f);
+	const FLinearColor kSectionColor(0.55f, 0.75f, 1.0f);
+	const FLinearColor kDimColor(0.75f, 0.78f, 0.82f);
+	const FLinearColor kTreeActive(1.0f, 0.85f, 0.4f);
+	const FLinearColor kTreeIdle(0.85f, 0.88f, 0.92f);
+
+	/** Т из значения — та же формула, что UMaterialBuilderPanel::ValueToT (для лямбд). */
+	float ValueToTLocal(float V, float Min, float Max, bool bLog)
+	{
+		V = FMath::Clamp(V, Min, Max);
+		if (bLog && Min > 0.0f && Max > 0.0f)
+		{
+			return FMath::Clamp(FMath::Loge(V / Min) / FMath::Loge(Max / Min), 0.0f, 1.0f);
+		}
+		return (Max > Min) ? (V - Min) / (Max - Min) : 0.0f;
+	}
+}
+
+// ── Жизненный цикл ───────────────────────────────────────────────────────────
+
+void UMaterialBuilderPanel::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	FindActors();
+
+	// Перехват непривязанных клавиш: в режиме мыши игра не получает ввод,
+	// IsInputKeyDown(F1) замерзает — Slate остаётся единственным путём.
+	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(
+		FOnKeyEvent::CreateUObject(this, &UMaterialBuilderPanel::OnUnhandledKeyDown));
+}
+
+void UMaterialBuilderPanel::NativeDestruct()
+{
+	if (TickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		TickerHandle.Reset();
+	}
+	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(FOnKeyEvent());
+	Super::NativeDestruct();
+}
+
+TSharedRef<SWidget> UMaterialBuilderPanel::RebuildWidget()
+{
+	Sliders.Empty();
+	Checks.Empty();
+	TabPages.Empty();
+	TabButtons.Empty();
+	TabButtonTexts.Empty();
+
+	FindActors();
+
+	// Тик вне slate: работает даже при Collapsed (F1 скрыл панель).
+	if (!TickerHandle.IsValid())
+	{
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UMaterialBuilderPanel::TickPanel));
+	}
+
+	// Масштабы сфер — из конфига (он же хранит наши живые правки).
+	if (USunStarVisualComponent* S = Star.Get())
+	{
+		SurfaceScale = S->GetConfig().SurfaceShellScale;
+		ShellChromo = S->GetConfig().ChromosphereShellScale;
+		ShellProm   = S->GetConfig().ProminenceShellScale;
+		ShellCorona = S->GetConfig().CoronaShellScale;
+		ShellGlow   = S->GetConfig().GlowShellScale;
+		ShellFlare  = S->GetConfig().FlareShellScale;
+	}
+
+	RootPanel = BuildContent();
+
+	// Стартовое состояние — панель скрыта (F1 откроет её с режимом мыши).
+	if (PanelState == EPanelState::Hidden)
+	{
+		RootPanel->SetVisibility(EVisibility::Collapsed);
+	}
+
+	return RootPanel.ToSharedRef();
+}
+
+// ── Поиск акторов ────────────────────────────────────────────────────────────
+
+void UMaterialBuilderPanel::FindActors()
+{
+	if (!Star.IsValid())
+	{
+		for (TObjectIterator<USunStarVisualComponent> It; It; ++It)
+		{
+			if (It->IsRegistered() && It->GetWorld() && It->GetWorld()->IsGameWorld())
+			{
+				Star = *It;
+				break;
+			}
+		}
+	}
+
+	if (!Rocket.IsValid())
+	{
+		if (UWorld* W = GetWorld())
+		{
+			for (TActorIterator<ARocketActor> It(W); It; ++It)
+			{
+				Rocket = *It;
+				break;
+			}
+		}
+	}
+}
+
+// ── Тик ──────────────────────────────────────────────────────────────────────
+
+bool UMaterialBuilderPanel::TickPanel(float /*DeltaTime*/)
+{
+	if (!Star.IsValid() || !Rocket.IsValid())
+	{
+		FindActors();
+	}
+
+	HandleToggle();
+	PollSliders();
+	PollChecks();
+
+	return true; // продолжать тикать
+}
+
+void UMaterialBuilderPanel::PollSliders()
+{
+	for (FSliderRow& R : Sliders)
+	{
+		if (!R.Slider.IsValid())
+		{
+			continue;
+		}
+		const float T = R.Slider->GetValue();
+		if (FMath::Abs(T - R.LastT) <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		R.LastT = T;
+
+		const float V = TToValue(R, T);
+		if (R.Value.IsValid())
+		{
+			*R.Value = V;
+		}
+		R.Apply(V);
+
+		if (R.ValueLabel.IsValid())
+		{
+			R.ValueLabel->SetText(FText::FromString(FormatValue(R, V)));
+		}
+	}
+}
+
+void UMaterialBuilderPanel::PollChecks()
+{
+	for (FCheckRow& R : Checks)
+	{
+		if (!R.Box.IsValid())
+		{
+			continue;
+		}
+		const bool bNow = R.Box->IsChecked();
+		if (bNow == R.bLast)
+		{
+			continue;
+		}
+		R.bLast = bNow;
+		R.Apply(bNow);
+	}
+}
+
+// ── Режим мыши (F1): весь ввод — указателю ──────────────────────────────────
+
+void UMaterialBuilderPanel::EnterMouseMode()
+{
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC)
+	{
+		return;
+	}
+
+	bSavedCursorVisible = PC->bShowMouseCursor;
+
+	ARocketActor* Rk = Rocket.Get();
+	bWeDisabledRocket = false;
+	if (Rk && Rk->bControlsEnabled)
+	{
+		Rk->bControlsEnabled = false; // страховка: мышь/клавиши ракеты
+		bWeDisabledRocket = true;
+	}
+
+	PC->bShowMouseCursor = true;
+	PC->SetInputMode(FInputModeUIOnly());
+}
+
+void UMaterialBuilderPanel::ExitMouseMode()
+{
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC)
+	{
+		return;
+	}
+
+	if (bWeDisabledRocket)
+	{
+		if (ARocketActor* Rk = Rocket.Get())
+		{
+			Rk->bControlsEnabled = true;
+		}
+		bWeDisabledRocket = false;
+	}
+
+	PC->bShowMouseCursor = bSavedCursorVisible;
+	if (bSavedCursorVisible)
+	{
+		FInputModeGameAndUI M;
+		M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		M.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(M);
+	}
+	else
+	{
+		FInputModeGameOnly M;
+		PC->SetInputMode(M);
+	}
+}
+
+// ── F1: открыть панель (указатель) / закрыть (ракета) ──────────────────────
+
+void UMaterialBuilderPanel::HandleToggle()
+{
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+
+	bool bDown = bF1SlatePressed;
+	bF1SlatePressed = false;
+	if (PanelState != EPanelState::Mouse && PC)
+	{
+		bDown = bDown || PC->IsInputKeyDown(EKeys::F1);
+	}
+
+	const bool bPressed = bDown && !bF1WasDown;
+	bF1WasDown = bDown;
+	if (!bPressed)
+	{
+		return;
+	}
+
+	switch (PanelState)
+	{
+	case EPanelState::Hidden: // F1 → открыть панель, управление — указателю
+		if (RootPanel.IsValid())
+		{
+			RootPanel->SetVisibility(EVisibility::Visible);
+		}
+		EnterMouseMode();
+		PanelState = EPanelState::Mouse;
+		break;
+
+	case EPanelState::Mouse:  // F1 → закрыть панель, управление — ракете
+		ExitMouseMode();
+		if (RootPanel.IsValid())
+		{
+			RootPanel->SetVisibility(EVisibility::Collapsed);
+		}
+		PanelState = EPanelState::Hidden;
+		break;
+	}
+}
+
+FReply UMaterialBuilderPanel::OnUnhandledKeyDown(const FKeyEvent& KeyEvent)
+{
+	if (KeyEvent.GetKey() == EKeys::F1)
+	{
+		bF1SlatePressed = true;
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+// ── Диапазоны: линейный и логарифмический ───────────────────────────────────
+
+float UMaterialBuilderPanel::TToValue(const FSliderRow& R, float T) const
+{
+	T = FMath::Clamp(T, 0.0f, 1.0f);
+	return R.bLog
+		? R.Min * FMath::Pow(R.Max / R.Min, T)
+		: FMath::Lerp(R.Min, R.Max, T);
+}
+
+float UMaterialBuilderPanel::ValueToT(const FSliderRow& R, float V) const
+{
+	return ValueToTLocal(V, R.Min, R.Max, R.bLog);
+}
+
+FString UMaterialBuilderPanel::FormatValue(const FSliderRow& R, float V) const
+{
+	// Все форматы — литералы: UE5.6 не принимает в Printf/Sprintf runtime-строки.
+	switch (R.Fmt)
+	{
+	case EValueFmt::Dec0: return FString::Printf(TEXT("%.0f"), V) + R.Unit;
+	case EValueFmt::Dec2: return FString::Printf(TEXT("%.2f"), V) + R.Unit;
+	case EValueFmt::G4:   return FString::Printf(TEXT("%.4g"), V) + R.Unit;
+	case EValueFmt::Exp3: return FString::Printf(TEXT("%.3e"), V) + R.Unit;
+	case EValueFmt::G3:   return FString::Printf(TEXT("%.3g"), V) + R.Unit;
+	}
+	return FString();
+}
+
+// ── Сборка Slate: общие строки ───────────────────────────────────────────────
+
+TSharedRef<SWidget> UMaterialBuilderPanel::SectionHeader(const FString& Title)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(Title))
+		.Font(PanelFont(TEXT("Bold"), 12))
+		.ColorAndOpacity(kSectionColor);
+}
+
+TSharedRef<SWidget> UMaterialBuilderPanel::TwoColumns(TSharedRef<SWidget> Left, TSharedRef<SWidget> Right)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 6, 0)
+		[
+			Left
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6, 0, 0, 0)
+		[
+			Right
+		];
+}
+
+// Строка: подпись+значение сверху, ниже слайдер на всю ширину колонки + числовой ввод.
+TSharedRef<SWidget> UMaterialBuilderPanel::AddSliderRow(const FString& Label, float InMin, float InMax,
+	bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
+	TFunction<void(float)> InApply)
+{
+	FSliderRow R;
+	R.Min = InMin;
+	R.Max = InMax;
+	R.bLog = bInLog;
+	R.Fmt = InFmt;
+	R.Unit = InUnit;
+	R.Apply = MoveTemp(InApply);
+	R.LastT = ValueToT(R, Initial);
+	R.Value = MakeShared<float>(Initial);
+
+	const TSharedPtr<float> Val = R.Value;
+
+	R.ValueLabel = SNew(STextBlock)
+		.Text(FText::FromString(FormatValue(R, Initial)))
+		.Font(PanelFont(TEXT("Regular"), 11))
+		.ColorAndOpacity(kValueColor);
+
+	R.Slider = SNew(SSlider)
+		.Value(R.LastT);
+
+	// Числовой ввод: общий стейт с ползунком (Val). Изменение → clamp → Apply
+	// + двигаем ползунок, чтобы визуально было согласовано.
+	R.NumBox = SNew(SNumericEntryBox<float>)
+		.Value_Lambda([Val]() -> TOptional<float>
+		{
+			return Val.IsValid() ? TOptional<float>(*Val) : TOptional<float>();
+		})
+		.OnValueChanged_Lambda([Val, this, R, InMin, InMax, bInLog](float V)
+		{
+			V = FMath::Clamp(V, InMin, InMax);
+			if (Val.IsValid())
+			{
+				*Val = V;
+			}
+			// Синхронизируем ползунок, если строка уже в Sliders.
+			for (FSliderRow& Row : Sliders)
+			{
+				if (Row.Value == Val && Row.Slider.IsValid())
+				{
+					Row.LastT = ValueToTLocal(V, Row.Min, Row.Max, Row.bLog);
+					Row.Slider->SetValue(Row.LastT);
+					if (Row.ValueLabel.IsValid())
+					{
+						Row.ValueLabel->SetText(FText::FromString(FormatValue(Row, V)));
+					}
+					break;
+				}
+			}
+			if (R.Apply)
+			{
+				R.Apply(V);
+			}
+		})
+		.MinValue(InMin)
+		.MaxValue(InMax)
+		.Font(PanelFont(TEXT("Regular"), 11));
+
+	const TSharedRef<SSlider> SliderRef = R.Slider.ToSharedRef();
+	const TSharedRef<STextBlock> LabelRef = R.ValueLabel.ToSharedRef();
+	const TSharedRef<SWidget> NumRef = R.NumBox.ToSharedRef();
+
+	Sliders.Add(R); // копия — виджеты и Value общие (TSharedPtr)
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(Label))
+				.Font(PanelFont(TEXT("Regular"), 11))
+				.ColorAndOpacity(FLinearColor::White)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)
+			[
+				LabelRef
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 1)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				SliderRef
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+			[
+				SNew(SBox).WidthOverride(86.0f)
+				[
+					NumRef
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> UMaterialBuilderPanel::AddCheckRow(const FString& Label, bool bInitial,
+	TFunction<void(bool)> InApply)
+{
+	FCheckRow R;
+	R.bLast = bInitial;
+	R.Apply = MoveTemp(InApply);
+
+	R.Box = SNew(SCheckBox)
+		.IsChecked(bInitial ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+
+	const TSharedRef<SCheckBox> BoxRef = R.Box.ToSharedRef();
+	Checks.Add(R);
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			BoxRef
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(8, 0)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(PanelFont(TEXT("Regular"), 11))
+			.ColorAndOpacity(FLinearColor::White)
+		];
+}
+
+// ── Селектор объектов (сверху) ───────────────────────────────────────────────
+
+TSharedRef<SWidget> UMaterialBuilderPanel::BuildObjectBar()
+{
+	// Hellion — активный объект; пункты-заглушки планет нарисованы сразу, но
+	// неактивны (R3.4b) — задел под реестр [объект → слои → параметры].
+	auto MakeObjButton = [this](const FString& Name, int32 Index, bool bEnabled)
+	{
+		return SNew(SButton)
+			.IsEnabled(bEnabled)
+			.ContentPadding(FMargin(10, 3))
+			.OnClicked_Lambda([this, Index](FReply)
+			{
+				ActiveObject = Index;
+				return FReply::Handled();
+			})
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Name))
+			.Font(PanelFont(TEXT("Regular"), 11))
+			.ColorAndOpacity(bEnabled ? kAccent : kDimColor)
+		];
+	};
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			MakeObjButton(TEXT("Hellion"), 0, true)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			MakeObjButton(TEXT("Планета A"), 1, false)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			MakeObjButton(TEXT("Планета B"), 2, false)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			MakeObjButton(TEXT("Спутник"), 3, false)
+		];
+}
+
+// ── Дерево вкладок (слева) ───────────────────────────────────────────────────
+
+TSharedRef<SWidget> UMaterialBuilderPanel::BuildTree()
+{
+	static const TCHAR* TabNames[] = {
+		TEXT("Фотосфера"), TEXT("Корона"), TEXT("Хромосфера"), TEXT("Протуберанцы"),
+		TEXT("Оптика"), TEXT("Glow"), TEXT("Flare"), TEXT("CME"), TEXT("SolarWind"),
+		TEXT("Debug"), TEXT("Система")
+	};
+	static_assert(UE_ARRAY_COUNT(TabNames) == static_cast<int32>(ETab::COUNT),
+		"TabNames должен покрывать все вкладки");
+
+	TabButtons.Reset();
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	// Корень дерева
+	Box->AddSlot().AutoHeight().Padding(0, 2)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT("MaterialBuilder")))
+		.Font(PanelFont(TEXT("Bold"), 12))
+		.ColorAndOpacity(kSectionColor)
+	];
+	Box->AddSlot().AutoHeight().Padding(8, 2, 0, 2)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Hellion")))
+		.Font(PanelFont(TEXT("Bold"), 12))
+		.ColorAndOpacity(kAccent)
+	];
+
+	for (int32 i = 0; i < static_cast<int32>(ETab::COUNT); ++i)
+	{
+		const ETab Tab = static_cast<ETab>(i);
+		const bool bActive = (Tab == ActiveTab);
+
+		TSharedRef<STextBlock> Caption = SNew(STextBlock)
+			.Text(FText::FromString(TabNames[i]))
+			.Font(PanelFont(TEXT("Regular"), 11))
+			.ColorAndOpacity(bActive ? kTreeActive : kTreeIdle);
+
+		TSharedRef<SButton> Btn = SNew(SButton)
+			.ContentPadding(FMargin(8, 2))
+			.OnClicked_Lambda([this, Tab](FReply)
+			{
+				SetActiveTab(Tab);
+				return FReply::Handled();
+			})
+		[
+			Caption
+		];
+
+		TabButtons.Add(Btn);
+		TabButtonTexts.Add(Caption);
+
+		Box->AddSlot().AutoHeight().Padding(14, 1, 0, 1)
+		[
+			Btn
+		];
+	}
+
+	return SNew(SBox).WidthOverride(190.0f)
+	[
+		SNew(SScrollBox)
+		+ SScrollBox::Slot()
+		[
+			Box
+		]
+	];
+}
+
+void UMaterialBuilderPanel::RefreshTreeHighlight()
+{
+	for (int32 i = 0; i < TabButtonTexts.Num() && i < static_cast<int32>(ETab::COUNT); ++i)
+	{
+		if (TabButtonTexts[i].IsValid())
+		{
+			TabButtonTexts[i]->SetColorAndOpacity(
+				static_cast<ETab>(i) == ActiveTab ? kTreeActive : kTreeIdle);
+		}
+	}
+}
+
+void UMaterialBuilderPanel::SetActiveTab(ETab Tab)
+{
+	ActiveTab = Tab;
+	for (int32 i = 0; i < TabPages.Num(); ++i)
+	{
+		if (TabPages[i].IsValid())
+		{
+			TabPages[i]->SetVisibility(
+				static_cast<ETab>(i) == Tab ? EVisibility::Visible : EVisibility::Collapsed);
+		}
+	}
+	RefreshTreeHighlight();
+}
+
+// ── Страницы вкладок ─────────────────────────────────────────────────────────
+
+TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
+{
+	USunStarVisualComponent* S = Star.Get();
+	const FSunStarVisualConfig C = S ? S->GetConfig() : FSunStarVisualConfig();
+
+	TWeakObjectPtr<USunStarVisualComponent> W = Star;
+
+	// Писатель одного scalar-параметра во все MID звезды
+	auto Scalar = [W](const TCHAR* Param)
+	{
+		return [W, Param](float V)
+		{
+			if (USunStarVisualComponent* Comp = W.Get())
+			{
+				Comp->SetMaterialScalar(FName(Param), V);
+			}
+		};
+	};
+
+	// Колонки страницы
+	TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+	TSharedRef<SVerticalBox> R = SNew(SVerticalBox);
+	auto AddL = [&L](TSharedRef<SWidget> Wg) { L->AddSlot().AutoHeight().Padding(0, 2)[Wg]; };
+	auto AddR = [&R](TSharedRef<SWidget> Wg) { R->AddSlot().AutoHeight().Padding(0, 2)[Wg]; };
+
+	switch (Tab)
+	{
+	// ── Фотосфера: Mat_Granulation + Sunspots + LimbDarkening + Blackbody ──
+	case ETab::Surface:
+		AddL(SectionHeader(TEXT("ФОТОСФЕРА (Mat_Granulation…)")));
+		AddL(AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
+			C.SurfaceTemperature, EValueFmt::Dec0, TEXT(" K"),
+			Scalar(TEXT("SurfaceTemperature"))));
+		AddL(AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
+			C.GranulationScale, EValueFmt::Dec2, TEXT("×"),
+			Scalar(TEXT("GranulationScale"))));
+		AddL(AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
+			C.GranulationContrast, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GranulationContrast"))));
+		AddL(AddSliderRow(TEXT("Грануляция: скорость"), 0.0f, 5.0f, false,
+			0.8f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GranulationSpeed"))));
+		AddL(AddSliderRow(TEXT("Пятен на диске"), 0.0f, 50.0f, false,
+			5.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("Count"))));
+		AddL(AddSliderRow(TEXT("Размер пятен"), 0.0f, 1.0f, false,
+			0.03f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Size"))));
+		AddL(AddSliderRow(TEXT("Темнота пятен"), 0.0f, 1.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Darkness"))));
+
+		AddR(AddSliderRow(TEXT("Факулы"), 0.0f, 2.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FaculaeIntensity"))));
+		AddR(AddSliderRow(TEXT("Пенумбра (доля)"), 0.0f, 4.0f, false,
+			1.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("PenumbraRatio"))));
+		AddR(AddSliderRow(TEXT("Затемнение края"), 0.0f, 1.0f, false,
+			0.6f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("LimbDarkeningStrength"))));
+		AddR(AddSliderRow(TEXT("Активность (сол. пятна)"), 0.0f, 1.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Activity"))));
+		AddR(AddSliderRow(TEXT("Яркость (Emissive)"), 0.0f, 5.0f, false,
+			C.EmissiveIntensity, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("EmissiveIntensity"))));
+		AddR(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
+			C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/с"),
+			Scalar(TEXT("RotationSpeed"))));
+		break;
+
+	// ── Корона: Mat_Corona ──
+	case ETab::Corona:
+		AddL(SectionHeader(TEXT("КОРОНА (Mat_Corona)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 3.0f, false,
+			C.CoronaIntensity, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("CoronaIntensity"))));
+		AddL(AddSliderRow(TEXT("Охват (радиусы)"), 1.0f, 6.0f, false,
+			C.CoronaExtent, EValueFmt::Dec2, TEXT("×"),
+			Scalar(TEXT("CoronaSize"))));
+		AddL(AddSliderRow(TEXT("Потоки (streamers)"), 0.0f, 50.0f, false,
+			8.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("StreamerCount"))));
+		AddL(AddSliderRow(TEXT("Длина потоков"), 0.0f, 4.0f, false,
+			2.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("StreamerLength"))));
+		AddL(AddSliderRow(TEXT("Ширина потоков"), 0.0f, 2.0f, false,
+			0.3f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("StreamerWidth"))));
+		AddL(AddSliderRow(TEXT("Петли (loops)"), 0.0f, 20.0f, false,
+			6.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("LoopCount"))));
+
+		AddR(AddSliderRow(TEXT("Высота петель"), 0.0f, 4.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("LoopHeight"))));
+		AddR(AddSliderRow(TEXT("Спад K (KFalloff)"), 0.0f, 5.0f, false,
+			2.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("KFalloff"))));
+		AddR(AddSliderRow(TEXT("Спад F (FFalloff)"), 0.0f, 5.0f, false,
+			3.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FFalloff"))));
+		AddR(AddSliderRow(TEXT("Турбулентность"), 0.0f, 1.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Turbulence"))));
+		AddR(AddSliderRow(TEXT("Активность"), 0.0f, 1.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Activity"))));
+		break;
+
+	// ── Хромосфера: Mat_Chromosphere ──
+	case ETab::Chromosphere:
+		AddL(SectionHeader(TEXT("ХРОМОСФЕРА (Mat_Chromosphere)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
+			C.ChromosphereIntensity, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("ChromosphereIntensity"))));
+		AddL(AddSliderRow(TEXT("Шкала спикул"), 0.0f, 300.0f, false,
+			80.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("SpiculeScale"))));
+
+		AddR(AddSliderRow(TEXT("Высота спикул"), 0.0f, 1.0f, false,
+			0.03f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("SpiculeHeight"))));
+		break;
+
+	// ── Протуберанцы: Mat_Prominences ──
+	case ETab::Prominence:
+		AddL(SectionHeader(TEXT("ПРОТУБЕРАНЦЫ (Mat_Prominences)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
+			C.ProminenceIntensity, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("ProminenceIntensity"))));
+		AddL(AddSliderRow(TEXT("Скорость плазмы"), 0.0f, 5.0f, false,
+			0.1f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("PlasmaSpeed"))));
+		AddL(AddSliderRow(TEXT("Шкала (PlasmaScale)"), 0.0f, 100.0f, false,
+			5.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("PlasmaScale"))));
+
+		AddR(AddSliderRow(TEXT("Толщина"), 0.0f, 1.0f, false,
+			0.3f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Thickness"))));
+		AddR(AddSliderRow(TEXT("Турбулентность"), 0.0f, 1.0f, false,
+			0.4f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Turbulence"))));
+		break;
+
+	// ── Оптика: Mat_GodRays + Mat_LensFlare ──
+	case ETab::Optical:
+		AddL(SectionHeader(TEXT("ОПТИКА (Mat_GodRays + Mat_LensFlare)")));
+		AddL(AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
+			C.GodRayIntensity, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GodRayIntensity"))));
+		AddL(AddSliderRow(TEXT("Яркость блика"), 0.0f, 300.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FlareIntensity"))));
+		AddL(AddSliderRow(TEXT("Призраки (Ghost)"), 0.0f, 10.0f, false,
+			4.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("GhostCount"))));
+		AddL(AddSliderRow(TEXT("Шаг призраков"), 0.0f, 1.0f, false,
+			0.6f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GhostSpacing"))));
+		AddL(AddSliderRow(TEXT("Гало: радиус"), 0.0f, 3.0f, false,
+			0.35f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("HaloRadius"))));
+
+		AddR(AddSliderRow(TEXT("Гало: толщина"), 0.0f, 1.0f, false,
+			0.1f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("HaloThickness"))));
+		AddR(AddSliderRow(TEXT("Хроматика"), 0.0f, 0.5f, false,
+			0.01f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("ChromaticAberration"))));
+		AddR(AddSliderRow(TEXT("Лучи: затухание"), 0.0f, 1.0f, false,
+			0.96f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("RayDecay"))));
+		AddR(AddSliderRow(TEXT("Лучи: плотность"), 0.0f, 3.0f, false,
+			0.9f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("RayDensity"))));
+		AddR(AddSliderRow(TEXT("Лучи: выборок"), 0.0f, 100.0f, false,
+			48.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("RaySamples"))));
+		break;
+
+	// ── Glow: Mat_Glow (5-я сфера) ──
+	case ETab::Glow:
+		AddL(SectionHeader(TEXT("GLOW (Mat_Glow, 5-я сфера)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
+			10.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GlowIntensity"))));
+
+		AddR(AddSliderRow(TEXT("Спад (Falloff)"), 0.0f, 10.0f, false,
+			3.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("GlowFalloff"))));
+		break;
+
+	// ── Flare: Mat_Flare (сфера ~1.001×) ──
+	case ETab::Flare:
+		AddL(SectionHeader(TEXT("FLARE (Mat_Flare, сфера 1.001×)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 300.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FlareIntensity"))));
+		AddL(AddSliderRow(TEXT("Размер"), 0.0f, 0.5f, false,
+			0.05f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FlareSize"))));
+
+		AddR(AddSliderRow(TEXT("Фаза"), 0.0f, 1.0f, false,
+			0.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FlarePhase"))));
+		AddR(AddSliderRow(TEXT("Лента (Ribbon)"), 0.0f, 2.0f, false,
+			0.15f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FlareRibbonLength"))));
+		break;
+
+	// ── CME: Mat_CME (без меша, частицы Niagara) ──
+	case ETab::CME:
+		AddL(SectionHeader(TEXT("CME (Mat_CME, без меша)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 100.0f, false,
+			25.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("CMEIntensity"))));
+		AddL(AddSliderRow(TEXT("Скорость"), 0.0f, 5.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("CMESpeed"))));
+		AddL(AddSliderRow(TEXT("Разброс"), 0.0f, 3.0f, false,
+			0.5f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("CMESpread"))));
+
+		AddR(AddSliderRow(TEXT("Фаза"), 0.0f, 1.0f, false,
+			0.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("CMEPhase"))));
+		AddR(AddSliderRow(TEXT("Фронт ударной волны"), 0.0f, 10.0f, false,
+			2.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("ShockFrontIntensity"))));
+		AddR(AddSliderRow(TEXT("Канат (FluxRope)"), 0.0f, 1.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("FluxRopeVisibility"))));
+		break;
+
+	// ── SolarWind: Mat_SolarWind (материал частиц) ──
+	case ETab::SolarWind:
+		AddL(SectionHeader(TEXT("SOLARWIND (Mat_SolarWind, частицы)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 5.0f, false,
+			1.0f, EValueFmt::Dec2, TEXT(""),
+			Scalar(TEXT("Intensity"))));
+		break;
+
+	// ── Debug: Mat_Debug + DistanceLOD ──
+	case ETab::Debug:
+	{
+		AddL(SectionHeader(TEXT("DEBUG (Mat_Debug)")));
+		AddL(AddSliderRow(TEXT("Режим (0–6)"), 0.0f, 6.0f, false,
+			0.0f, EValueFmt::Dec0, TEXT(""),
+			Scalar(TEXT("DebugMode"))));
+		AddL(SNew(STextBlock)
+			.Text(FText::FromString(TEXT("0 нет · 1 деталь · 2 октавы · 3 UV\n4 шум · 5 грануляция · 6 прочерк")))
+			.Font(PanelFont(TEXT("Regular"), 10))
+			.ColorAndOpacity(kDimColor));
+
+		AddR(SectionHeader(TEXT("DISTANCE LOD")));
+		AddR(AddSliderRow(TEXT("LOD: ближе (м)"), 1.0e6f, 1.0e12f, true,
+			1.0e10f, EValueFmt::Exp3, TEXT(""),
+			Scalar(TEXT("LODNear"))));
+		AddR(AddSliderRow(TEXT("LOD: дальше (м)"), 1.0e7f, 1.0e13f, true,
+			1.0e11f, EValueFmt::Exp3, TEXT(""),
+			Scalar(TEXT("LODFar"))));
+		break;
+	}
+
+	// ── Система: свет, геометрия, PP, видимость (R3.6a) ──
+	case ETab::System:
+	{
+		const bool bLightOn = S && S->GetSunLight() && S->GetSunLight()->IsVisible();
+		const bool bSurfV   = S && S->GetSurfaceMesh()     && S->GetSurfaceMesh()->IsVisible();
+		const bool bChromoV = S && S->GetChromosphereMesh() && S->GetChromosphereMesh()->IsVisible();
+		const bool bPromV   = S && S->GetProminenceMesh()   && S->GetProminenceMesh()->IsVisible();
+		const bool bCoronaV = S && S->GetCoronaMesh()       && S->GetCoronaMesh()->IsVisible();
+
+		// Геометрия: общий вызов SetShellScales со всеми шестью значениями
+		auto ApplyShells = [this, W]()
+		{
+			if (USunStarVisualComponent* Comp = W.Get())
+			{
+				Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona, ShellGlow, ShellFlare);
+			}
+		};
+
+		AddL(SectionHeader(TEXT("СВЕТ")));
+		AddL(AddSliderRow(TEXT("Интенсивность"), 1.0e12f, 1.0e22f, true,
+			(float)C.LightIntensity, EValueFmt::Exp3, TEXT(" cd"),
+			[W](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UPointLightComponent* L = Comp->GetSunLight())
+					{
+						L->SetIntensity(V);
+					}
+				}
+			}));
+		AddL(AddSliderRow(TEXT("Радиус затухания"), 1.0e6f, 1.0e22f, true,
+			(float)C.LightAttenuationRadius, EValueFmt::Exp3, TEXT(""),
+			[W](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UPointLightComponent* L = Comp->GetSunLight())
+					{
+						L->SetAttenuationRadius(V);
+					}
+				}
+			}));
+		AddL(AddCheckRow(TEXT("Свет включён"), bLightOn,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UPointLightComponent* L = Comp->GetSunLight())
+					{
+						L->SetVisibility(b);
+					}
+				}
+			}));
+		AddL(AddCheckRow(TEXT("Тени от света"), C.bLightCastShadows,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UPointLightComponent* L = Comp->GetSunLight())
+					{
+						L->SetCastShadows(b);
+					}
+				}
+			}));
+
+		AddL(SectionHeader(TEXT("ГЕОМЕТРИЯ (масштабы оболочек)")));
+		AddL(AddSliderRow(TEXT("Фотосфера"), 0.1f, 2.0f, false,
+			SurfaceScale, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				SurfaceScale = V;
+				ApplyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
+			ShellChromo, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				ShellChromo = V;
+				ApplyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
+			ShellProm, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				ShellProm = V;
+				ApplyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
+			ShellCorona, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				ShellCorona = V;
+				ApplyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Glow"), 1.5f, 5.0f, false,
+			ShellGlow, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				ShellGlow = V;
+				ApplyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Flare"), 0.99f, 1.05f, false,
+			ShellFlare, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyShells](float V)
+			{
+				ShellFlare = V;
+				ApplyShells();
+			}));
+
+		AddR(SectionHeader(TEXT("ПОСТ-ПРОЦЕСС")));
+		AddR(AddCheckRow(TEXT("Пост-процесс солнца"), C.bEnablePostProcess,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetPostProcessEnabled(b);
+				}
+			}));
+
+		AddR(SectionHeader(TEXT("ВИДИМОСТЬ ОБОЛОЧЕК")));
+		AddR(AddCheckRow(TEXT("Фотосфера"), bSurfV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetSurfaceMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Хромосфера"), bChromoV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetChromosphereMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Протуберанцы"), bPromV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetProminenceMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Корона"), bCoronaV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetCoronaMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		break;
+	}
+
+	case ETab::COUNT:
+	default:
+		break;
+	}
+
+	return TwoColumns(L, R);
+}
+
+// ── Корневая сборка ──────────────────────────────────────────────────────────
+
+TSharedRef<SWidget> UMaterialBuilderPanel::BuildContent()
+{
+	// Страницы: все построены заранее, переключаются Visibility (индекс вкладки
+	// живёт в ActiveTab — переживает F1).
+	for (int32 i = 0; i < static_cast<int32>(ETab::COUNT); ++i)
+	{
+		TSharedRef<SWidget> Page = BuildTabPage(static_cast<ETab>(i));
+		TabPages.Add(Page);
+		Page->SetVisibility(
+			static_cast<ETab>(i) == ActiveTab ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+
+	TSharedRef<SVerticalBox> RightV = SNew(SVerticalBox);
+	for (const TSharedPtr<SWidget>& Page : TabPages)
+	{
+		RightV->AddSlot().AutoHeight()[Page.ToSharedRef()];
+	}
+
+	return SNew(SBox)
+		.WidthOverride(920.0f)
+		.HeightOverride(780.0f)
+	[
+		SNew(SBorder)
+			.Padding(FMargin(12.0f))
+			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f))
+		[
+			SNew(SVerticalBox)
+
+			// ── шапка ──
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("MATERIAL BUILDER")))
+					.Font(PanelFont(TEXT("Bold"), 14))
+					.ColorAndOpacity(kAccent)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("F1 — закрыть")))
+					.Font(PanelFont(TEXT("Regular"), 10))
+					.ColorAndOpacity(kDimColor)
+				]
+			]
+
+			// ── селектор объектов (рисуется сразу; планеты — заглушки) ──
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				BuildObjectBar()
+			]
+
+			// ── дерево слева + содержимое справа ──
+			+ SVerticalBox::Slot().FillHeight(1.0f)
+			[
+				SNew(SHorizontalBox)
+
+				// левая колонка: дерево
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
+				[
+					BuildTree()
+				]
+
+				// правая колонка: страницы вкладок (прокрутка)
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(SBorder)
+						.BorderBackgroundColor(FLinearColor(0.08f, 0.09f, 0.11f, 0.6f))
+						.Padding(FMargin(8.0f))
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						[
+							RightV
+						]
+					]
+				]
+			]
+		]
+	];
+}

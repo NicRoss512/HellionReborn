@@ -25,7 +25,7 @@ public class cpp560b2 : ModuleRules
 		RuntimeDependencies.Add("$(ProjectDir)/Content/SolarSystem_hcb.json", StagedFileType.NonUFS);
 		RuntimeDependencies.Add("$(ProjectDir)/Content/SolarSystem_ss.json", StagedFileType.NonUFS);
 
-		// Slate/UMG: админ-панель настроек (AdminPanelWidget)
+		// Slate/UMG: админ-панель настроек (MaterialBuilderPanel)
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG" });
 		
 		// Uncomment if you are using online features

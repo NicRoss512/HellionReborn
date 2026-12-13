@@ -8,7 +8,7 @@
 #include "RocketActor.h"
 #include "NavCam_bp.h"
 #include "HellionActor.h"
-#include "AdminPanelWidget.h"
+#include "MaterialBuilderPanel.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Paths.h"
@@ -147,11 +147,11 @@ void AStart::BeginPlay()
 
     UE_LOG(LogTemp, Log, TEXT("System initialized with %d celestial bodies"), GuidToActor.Num());
 
-    // ── Админ-панель настроек (AdminPanelWidget.h): F1 — показать/скрыть,
+    // ── Админ-панель настроек (MaterialBuilderPanel.h): F1 — показать/скрыть,
     //    зажатый ALT — отдать управление указателю для ползунков. ──
     if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
     {
-        if (UAdminPanelWidget* Panel = CreateWidget<UAdminPanelWidget>(PC))
+        if (UMaterialBuilderPanel* Panel = CreateWidget<UMaterialBuilderPanel>(PC))
         {
             Panel->AddToViewport();
             UE_LOG(LogTemp, Log, TEXT("Admin panel: F1 — open (pointer control) / close (game control)"));

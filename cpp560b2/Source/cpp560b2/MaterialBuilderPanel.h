@@ -1,20 +1,17 @@
-// AdminPanelWidget.h — панель админа на экране игры.
+// MaterialBuilderPanel.h — панель MaterialBuilder (админка визуала звезды).
 //
-// Отдельный файл основной сборки (не плагина): задел под полноценную админку.
-// Сейчас — ползунки и галочки для ВСЕХ визуальных настроек звезды, применяемые
-// в реальном времени (компонент SunStarVisual живёт в плагине, панель только зовёт
-// его геттеры и Set-методы).
+// Отдельный файл основной сборки (не плагина). Структура (R2.3a/R3.6a):
+//   Объект-селектор (Hellion + заглушки планет) — сверху, рисуется сразу;
+//   Дерево слева: MaterialBuilder > Hellion > [10 слоёв + «Система»];
+//   Содержимое справа: 2 колонки, слайдер на всю ширину колонки + числовой ввод;
+//   Индекс вкладки — член виджета (переживает закрытие/открытие F1).
 //
 // Управление — двухпозиционный переключатель на F1:
-//   F1 — открыть панель: управление переходит указателю (курсор + ввод в
-//         Slate для ползунков), игра не получает ни мышь, ни клавиши;
-//   F1 — закрыть панель: управление возвращается ракете / обычному режиму.
-//   F1 ловится двумя путями: ввод игры (обычный режим) и Slate-перехват
-//   непривязанных клавиш (в режиме мыши ввод игры заморожен).
+//   F1 — открыть панель: управление переходит указателю;
+//   F1 — закрыть панель: управление возвращается ракете.
 //
-// Реализация: чистый Slate внутри RebuildWidget (без бейкенда UMG и без
-// контент-виджетов). Опрос состояния — по тику FTSTicker (работает и когда
-// панель скрыта Collapsed, не зависит от slate-тиков).
+// Реализация: чистый Slate внутри RebuildWidget (без бейкенда UMG).
+// Опрос состояния — по тику FTSTicker (работает и когда панель скрыта).
 
 #pragma once
 
@@ -25,18 +22,20 @@
 #include "Input/Reply.h"                  // FReply — возврат обработчика клавиш
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
-#include "AdminPanelWidget.generated.h"
+#include "MaterialBuilderPanel.generated.h"
 
 class SWidget;
 class SBox;
 class SSlider;
 class SCheckBox;
+class SButton;
 class STextBlock;
+template<typename ValueType> class SNumericEntryBox;
 class USunStarVisualComponent;
 class ARocketActor;
 
 UCLASS()
-class CPP560B2_API UAdminPanelWidget : public UUserWidget
+class CPP560B2_API UMaterialBuilderPanel : public UUserWidget
 {
 	GENERATED_BODY()
 
@@ -57,6 +56,23 @@ private:
 		G3    // %.3g
 	};
 
+	/** Вкладки панели — порядок = порядок в дереве слева. */
+	enum class ETab : uint8
+	{
+		Surface = 0,   // Фотосфера (Mat_Granulation+Sunspots+LimbDarkening+Blackbody)
+		Corona,        // Корона (Mat_Corona)
+		Chromosphere,  // Хромосфера (Mat_Chromosphere)
+		Prominence,    // Протуберанцы (Mat_Prominences)
+		Optical,       // Оптика (Mat_GodRays + Mat_LensFlare)
+		Glow,          // Glow (Mat_Glow, 5-я сфера)
+		Flare,         // Flare (Mat_Flare, сфера ~1.001×)
+		CME,           // CME (Mat_CME, без меша)
+		SolarWind,     // SolarWind (Mat_SolarWind, материал частиц)
+		Debug,         // Debug (Mat_Debug, режимы 0–6 + LOD)
+		System,        // «Система»: свет, геометрия, PP, видимость
+		COUNT
+	};
+
 	/** Одна строка-ползунок: параметры диапазона, виджеты и что делать при изменении. */
 	struct FSliderRow
 	{
@@ -66,8 +82,11 @@ private:
 		EValueFmt Fmt = EValueFmt::Dec2; // формат значения
 		FString Unit;             // единица измерения в подписи
 		float LastT = 0.0f;       // последнее применённое положение (0..1)
+		/** Общее текущее значение (слайдер ↔ числовой ввод). */
+		TSharedPtr<float> Value;
 		TSharedPtr<SSlider> Slider;
 		TSharedPtr<STextBlock> ValueLabel;
+		TSharedPtr<class SNumericEntryBox<float>> NumBox;
 		TFunction<void(float)> Apply;
 	};
 
@@ -79,14 +98,26 @@ private:
 		TFunction<void(bool)> Apply;
 	};
 
-	// Сборка Slate (вызывается RebuildWidget)
+	// ── Сборка Slate ────────────────────────────────────────────────────────
 	TSharedRef<SWidget> BuildContent();
+	TSharedRef<SWidget> BuildObjectBar();          // селектор объектов (сверху)
+	TSharedRef<SWidget> BuildTree();               // дерево вкладок (слева)
+	TSharedRef<SWidget> BuildTabPage(ETab Tab);    // содержимое вкладки (справа)
 	TSharedRef<SWidget> SectionHeader(const FString& Title);
+
+	/** Строка «подпись+значение над слайдером, справа числовой ввод» (2 колонки). */
 	TSharedRef<SWidget> AddSliderRow(const FString& Label, float InMin, float InMax,
 		bool bInLog, float Initial, EValueFmt InFmt, const FString& InUnit,
 		TFunction<void(float)> InApply);
 	TSharedRef<SWidget> AddCheckRow(const FString& Label, bool bInitial,
 		TFunction<void(bool)> InApply);
+
+	/** Две колонки: левая/правая. */
+	static TSharedRef<SWidget> TwoColumns(TSharedRef<SWidget> Left, TSharedRef<SWidget> Right);
+
+	// Вкладки
+	void SetActiveTab(ETab Tab);
+	void RefreshTreeHighlight();
 
 	// Поиск акторов (звезда — компонент, ракета — актор)
 	void FindActors();
@@ -101,7 +132,6 @@ private:
 
 	// Глобальный Slate-перехват непривязанных клавиш: единственный путь
 	// увидеть F1, пока ввод игры заморожен (режим мыши / FInputModeUIOnly).
-	// FOnKeyEvent (SlateDelegates.h) возвращает FReply.
 	FReply OnUnhandledKeyDown(const FKeyEvent& KeyEvent);
 
 	// Помощники диапазонов
@@ -130,6 +160,16 @@ private:
 	float ShellCorona = 1.5f;
 	float ShellGlow = 3.0f;
 	float ShellFlare = 1.001f;
+
+	// Вкладка и объект (переживают F1 — члены, не пересоздаются)
+	ETab ActiveTab = ETab::Surface;
+	int32 ActiveObject = 0;      // 0 = Hellion, далее — заглушки планет
+	TSharedPtr<class SWidget> ObjectBar;
+	TSharedPtr<class SWidget> TreeBox;
+	TSharedPtr<class SWidget> RightPane;           // контейнер страниц
+	TArray<TSharedPtr<SWidget>> TabPages;          // [COUNT] — все страницы построены
+	TArray<TSharedPtr<SButton>> TabButtons;        // кнопки дерева (для подсветки)
+	TArray<TSharedPtr<STextBlock>> TabButtonTexts; // их подписи — цвет активной вкладки
 
 	// Собранные строки и корень
 	TArray<FSliderRow> Sliders;
