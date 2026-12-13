@@ -42,6 +42,14 @@ struct REALISTICSUN_API FSunStarVisualConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
 	float CoronaShellScale = 2.6f;
 
+	/** Оболочка Glow (Mat_Glow), множитель радиуса — мягкий ореол вокруг звезды. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float GlowShellScale = 3.0f;
+
+	/** Слой Flare (Mat_Flare), множитель радиуса — вспышки чуть выше поверхности. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
+	float FlareShellScale = 1.001f;
+
 	// ----- параметры материалов -----
 	/** Скорость вращения поверхности, град/сек (360 / период_сек). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
@@ -129,22 +137,24 @@ public:
 	UStaticMeshComponent* GetChromosphereMesh() const { return ChromosphereMesh; }
 	UStaticMeshComponent* GetProminenceMesh()   const { return ProminenceMesh; }
 	UStaticMeshComponent* GetCoronaMesh()       const { return CoronaMesh; }
+	UStaticMeshComponent* GetGlowMesh()         const { return GlowMesh; }
+	UStaticMeshComponent* GetFlareMesh()        const { return FlareMesh; }
 	UPointLightComponent* GetSunLight() const { return SunLight; }
 	const FSunStarVisualConfig& GetConfig() const { return Config; }
 
 	/**
-	 * Живое обновление параметра материала: пишет Value во все 5 MID
-	 * (поверхность + 3 оболочки + оптический). Если параметра в графе нет —
-	 * молча пропускает. Можно звать из тика (ничего не пересоздаёт).
+	 * Живое обновление параметра материала: пишет Value во все MID
+	 * (поверхность + оболочки + оптика + Glow/Flare/CME/Wind). Если параметра
+	 * в графе нет — молча пропускает. Можно звать из тика (ничего не пересоздаёт).
 	 */
 	void SetMaterialScalar(FName ParamName, float Value);
 
 	/**
-	 * Живые масштабы оболочек (множители от радиуса звезды): пишет Config и
+	 * Живые масштабы сфер (множители от радиуса звезды): пишет Config и
 	 * выставляет локальный Scale мешей (SurfaceMesh не трогает — его Scale
 	 * это и есть радиус звезды).
 	 */
-	void SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale);
+	void SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale, float GlowScale, float FlareScale);
 
 	/** Вкл/выкл оптического пост-процесса: вес blendable 0.0 / 1.0. */
 	void SetPostProcessEnabled(bool bEnabled);
@@ -163,6 +173,12 @@ protected:
 	UStaticMeshComponent* CoronaMesh;
 
 	UPROPERTY(Transient)
+	UStaticMeshComponent* GlowMesh;
+
+	UPROPERTY(Transient)
+	UStaticMeshComponent* FlareMesh;
+
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* SurfaceMID;
 
 	UPROPERTY(Transient)
@@ -176,6 +192,18 @@ protected:
 
 	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* OpticalMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* GlowMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* FlareMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* CMEMID;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* SolarWindMID;
 
 	UPROPERTY(Transient)
 	UPointLightComponent* SunLight;

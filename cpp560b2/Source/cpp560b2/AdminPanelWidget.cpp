@@ -83,6 +83,8 @@ TSharedRef<SWidget> UAdminPanelWidget::RebuildWidget()
 		ShellChromo = S->GetConfig().ChromosphereShellScale;
 		ShellProm   = S->GetConfig().ProminenceShellScale;
 		ShellCorona = S->GetConfig().CoronaShellScale;
+		ShellGlow   = S->GetConfig().GlowShellScale;
+		ShellFlare  = S->GetConfig().FlareShellScale;
 	}
 
 	RootPanel = BuildContent();
@@ -526,7 +528,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона: охват"), 1.0f, 6.0f, false,
 						C.CoronaExtent, EValueFmt::Dec2, TEXT("×"),
-						Scalar(TEXT("CoronaExtent"))) ]
+						Scalar(TEXT("CoronaSize"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Корона: температура"), 1.0e4f, 1.0e8f, true,
 						C.CoronaTemperature, EValueFmt::G3,   TEXT(" K"),
@@ -543,7 +545,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							SurfaceScale = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona, ShellGlow, ShellFlare);
 							}
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -554,7 +556,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellChromo = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona, ShellGlow, ShellFlare);
 							}
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -565,7 +567,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellProm = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona, ShellGlow, ShellFlare);
 							}
 						}) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -576,7 +578,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 							ShellCorona = V;
 							if (USunStarVisualComponent* Comp = W.Get())
 							{
-								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona);
+								Comp->SetShellScales(SurfaceScale, ShellChromo, ShellProm, ShellCorona, ShellGlow, ShellFlare);
 							}
 						}) ]
 

@@ -159,6 +159,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
 	static UMaterialInterface* GenerateOpticalEffectsMaterial(const FString& PackagePath, bool bVulkanTarget = true);
 
+	/** Generate glow shell material (Mat_Glow) */
+	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
+	static UMaterialInterface* GenerateGlowMaterial(const FString& PackagePath, bool bVulkanTarget = true);
+
+	/** Generate flare layer material (Mat_Flare) */
+	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
+	static UMaterialInterface* GenerateFlareMaterial(const FString& PackagePath, bool bVulkanTarget = true);
+
+	/** Generate CME material (Mat_CME, applied after Niagara assembly in editor) */
+	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
+	static UMaterialInterface* GenerateCMEMaterial(const FString& PackagePath, bool bVulkanTarget = true);
+
+	/** Generate solar wind particle material (Mat_SolarWind, for Niagara renderer) */
+	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
+	static UMaterialInterface* GenerateSolarWindMaterial(const FString& PackagePath, bool bVulkanTarget = true);
+
 	// ============== Shader Code Access ==============
 
 	/** Get all shader code from .usf files */
@@ -333,6 +349,18 @@ private:
 
 	/** Build optical effects post-process material graph */
 	static void BuildOpticalEffectsMaterialGraph(UMaterial* Material, bool bVulkanTarget);
+
+	/** Build glow shell material graph (Mat_Glow) */
+	static void BuildGlowMaterialGraph(UMaterial* Material, bool bVulkanTarget);
+
+	/** Build flare layer material graph (Mat_Flare) */
+	static void BuildFlareMaterialGraph(UMaterial* Material, bool bVulkanTarget);
+
+	/** Build CME material graph (Mat_CME) */
+	static void BuildCMEMaterialGraph(UMaterial* Material, bool bVulkanTarget);
+
+	/** Build solar wind particle material graph (Mat_SolarWind) */
+	static void BuildSolarWindMaterialGraph(UMaterial* Material, bool bVulkanTarget);
 
 	// ============== Composite Shader Builders ==============
 

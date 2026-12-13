@@ -242,6 +242,11 @@ UMaterialExpressionCustom* URealisticSunMaterialGenerator::AddCustomNode(
 	CustomNode->Code = HLSLCode;
 	CustomNode->OutputType = static_cast<ECustomMaterialOutputType>(OutputType);
 
+	// Include-файлы Mat_* (пути /Private/... соответствуют маппингу
+	// /Plugin/RealisticSun -> Shaders/): подключаются глобально до тела Code.
+	CustomNode->IncludeFilePaths.Add(TEXT("/Plugin/RealisticSun/Private/SunNoise.ush"));
+	CustomNode->IncludeFilePaths.Add(TEXT("/Plugin/RealisticSun/Private/SunCommon.ush"));
+
 	// Детерминированная индексация с 0: сбрасываем любой дефолтный вход, который
 	// UE может создать вместе с нодой, и добавляем именованные входы строго с 0.
 	// Все Build*MaterialGraph подключают Inputs[0..N-1] — НЕ менять без синхронной
@@ -541,6 +546,10 @@ void URealisticSunMaterialGenerator::GenerateAllMaterials(const FSunMaterialConf
 	UMaterialInterface* ChromosphereMat = GenerateChromosphereMaterial(OutputPath, Config.bVulkanOptimizations);
 	UMaterialInterface* ProminenceMat = GenerateProminenceMaterial(OutputPath, Config.bVulkanOptimizations);
 	UMaterialInterface* OpticalEffectsMat = GenerateOpticalEffectsMaterial(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* GlowMat = GenerateGlowMaterial(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* FlareMat = GenerateFlareMaterial(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* CMEMat = GenerateCMEMaterial(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* SolarWindMat = GenerateSolarWindMaterial(OutputPath, Config.bVulkanOptimizations);
 
 	UE_LOG(LogTemp, Log, TEXT("Generated all sun materials at: %s"), *OutputPath);
 }
@@ -626,6 +635,74 @@ UMaterialInterface* URealisticSunMaterialGenerator::GenerateOpticalEffectsMateri
 		BuildOpticalEffectsMaterialGraph(Material, bVulkanTarget);
 		SaveMaterialAsset(Material);
 		UE_LOG(LogTemp, Log, TEXT("Generated optical effects material: %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateGlowMaterial(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunGlow");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildGlowMaterialGraph(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated glow material: %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateFlareMaterial(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunFlare");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildFlareMaterialGraph(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated flare material: %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateCMEMaterial(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunCME");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildCMEMaterialGraph(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated CME material: %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateSolarWindMaterial(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunSolarWind");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildSolarWindMaterialGraph(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated solar wind material: %s%s"), *PackagePath, *MaterialName);
 	}
 #endif
 

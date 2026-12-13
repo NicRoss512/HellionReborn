@@ -99,6 +99,8 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	ChromosphereMesh = MakeShell(Parent, TEXT("SunChromosphereMesh"), UnitScale * Config.ChromosphereShellScale);
 	ProminenceMesh   = MakeShell(Parent, TEXT("SunProminenceMesh"), UnitScale * Config.ProminenceShellScale);
 	CoronaMesh       = MakeShell(Parent, TEXT("SunCoronaMesh"), UnitScale * Config.CoronaShellScale);
+	GlowMesh         = MakeShell(Parent, TEXT("SunGlowMesh"), UnitScale * Config.GlowShellScale);
+	FlareMesh        = MakeShell(Parent, TEXT("SunFlareMesh"), UnitScale * Config.FlareShellScale);
 
 	// ---- материалы: в редакторе генерируются, в игре загружаются из ассетов ----
 	const FString& Path = Config.MaterialPackagePath;
@@ -107,11 +109,17 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	ProminenceMID   = MakeMID(URealisticSunMaterialGenerator::GenerateProminenceMaterial(Path));
 	CoronaMID       = MakeMID(URealisticSunMaterialGenerator::GenerateCoronaMaterial(Path));
 	OpticalMID      = MakeMID(URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterial(Path));
+	GlowMID         = MakeMID(URealisticSunMaterialGenerator::GenerateGlowMaterial(Path));
+	FlareMID        = MakeMID(URealisticSunMaterialGenerator::GenerateFlareMaterial(Path));
+	CMEMID          = MakeMID(URealisticSunMaterialGenerator::GenerateCMEMaterial(Path));
+	SolarWindMID    = MakeMID(URealisticSunMaterialGenerator::GenerateSolarWindMaterial(Path));
 
 	if (SurfaceMesh && SurfaceMID)           SurfaceMesh->SetMaterial(0, SurfaceMID);
 	if (ChromosphereMesh && ChromosphereMID) ChromosphereMesh->SetMaterial(0, ChromosphereMID);
 	if (ProminenceMesh && ProminenceMID)     ProminenceMesh->SetMaterial(0, ProminenceMID);
 	if (CoronaMesh && CoronaMID)             CoronaMesh->SetMaterial(0, CoronaMID);
+	if (GlowMesh && GlowMID)                 GlowMesh->SetMaterial(0, GlowMID);
+	if (FlareMesh && FlareMID)               FlareMesh->SetMaterial(0, FlareMID);
 
 	if (!SurfaceMID)
 	{
@@ -130,8 +138,15 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	{
 		CoronaMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		CoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), Config.CoronaIntensity);
-		CoronaMID->SetScalarParameterValue(TEXT("CoronaExtent"), Config.CoronaExtent);
-		CoronaMID->SetScalarParameterValue(TEXT("CoronaTemperature"), Config.CoronaTemperature);
+		CoronaMID->SetScalarParameterValue(TEXT("CoronaSize"), Config.CoronaExtent);
+	}
+	if (GlowMID)
+	{
+		GlowMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+	}
+	if (CMEMID)
+	{
+		CMEMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 	}
 	if (ChromosphereMID)
 	{
@@ -245,7 +260,7 @@ void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 void USunStarVisualComponent::SetMaterialScalar(FName ParamName, float Value)
 {
-	UStaticMeshComponent* Meshes[4] = { SurfaceMesh, ChromosphereMesh, ProminenceMesh, CoronaMesh };
+	UStaticMeshComponent* Meshes[6] = { SurfaceMesh, ChromosphereMesh, ProminenceMesh, CoronaMesh, GlowMesh, FlareMesh };
 	for (UStaticMeshComponent* M : Meshes)
 	{
 		if (M && M->GetMaterial(0))
@@ -256,18 +271,24 @@ void USunStarVisualComponent::SetMaterialScalar(FName ParamName, float Value)
 			}
 		}
 	}
-	if (OpticalMID)
+	UMaterialInstanceDynamic* LooseMIDs[4] = { OpticalMID, CMEMID, SolarWindMID, nullptr };
+	for (UMaterialInstanceDynamic* MID : LooseMIDs)
 	{
-		OpticalMID->SetScalarParameterValue(ParamName, Value);
+		if (MID)
+		{
+			MID->SetScalarParameterValue(ParamName, Value);
+		}
 	}
 }
 
-void USunStarVisualComponent::SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale)
+void USunStarVisualComponent::SetShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale, float GlowScale, float FlareScale)
 {
 	Config.SurfaceShellScale = SurfaceScale;
 	Config.ChromosphereShellScale = ChromosphereScale;
 	Config.ProminenceShellScale = ProminenceScale;
 	Config.CoronaShellScale = CoronaScale;
+	Config.GlowShellScale = GlowScale;
+	Config.FlareShellScale = FlareScale;
 
 	const double R = Config.SunRadiusUU;
 	if (R <= 0.0)
@@ -289,6 +310,14 @@ void USunStarVisualComponent::SetShellScales(float SurfaceScale, float Chromosph
 	if (CoronaMesh)
 	{
 		CoronaMesh->SetRelativeScale3D(FVector(CoronaScale * R / 50.0));
+	}
+	if (GlowMesh)
+	{
+		GlowMesh->SetRelativeScale3D(FVector(GlowScale * R / 50.0));
+	}
+	if (FlareMesh)
+	{
+		FlareMesh->SetRelativeScale3D(FVector(FlareScale * R / 50.0));
 	}
 }
 

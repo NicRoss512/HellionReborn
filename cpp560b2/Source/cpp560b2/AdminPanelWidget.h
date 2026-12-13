@@ -128,6 +128,8 @@ private:
 	float ShellChromo = 1.05f;
 	float ShellProm = 1.2f;
 	float ShellCorona = 1.5f;
+	float ShellGlow = 3.0f;
+	float ShellFlare = 1.001f;
 
 	// Собранные строки и корень
 	TArray<FSliderRow> Sliders;
