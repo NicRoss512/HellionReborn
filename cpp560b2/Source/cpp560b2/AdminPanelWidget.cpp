@@ -47,7 +47,7 @@ void UAdminPanelWidget::NativeOnInitialized()
 	// IsInputKeyDown(F1) замерзает — Slate остаётся единственным путём.
 	// CreateUObject: делегат сам отвалится при уничтожении виджета.
 	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(
-		FSlateApplication::FOnKeyEvent::CreateUObject(this, &UAdminPanelWidget::OnUnhandledKeyDown));
+		FOnKeyEvent::CreateUObject(this, &UAdminPanelWidget::OnUnhandledKeyDown));
 }
 
 void UAdminPanelWidget::NativeDestruct()
@@ -58,7 +58,7 @@ void UAdminPanelWidget::NativeDestruct()
 		TickerHandle.Reset();
 	}
 	// Снять свой перехват (пустой делегат = «не перехватываем ничего»).
-	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(FSlateApplication::FOnKeyEvent());
+	FSlateApplication::Get().SetUnhandledKeyDownEventHandler(FOnKeyEvent());
 	Super::NativeDestruct();
 }
 
@@ -297,14 +297,14 @@ void UAdminPanelWidget::HandleToggle()
 	}
 }
 
-bool UAdminPanelWidget::OnUnhandledKeyDown(const FKeyEvent& KeyEvent)
+FReply UAdminPanelWidget::OnUnhandledKeyDown(const FKeyEvent& KeyEvent)
 {
 	if (KeyEvent.GetKey() == EKeys::F1)
 	{
 		bF1SlatePressed = true;
-		return true; // F1 перехвачен
+		return FReply::Handled(); // F1 перехвачен
 	}
-	return false; // чужие клавиши — дальше, как есть
+	return FReply::Unhandled();   // чужие клавиши — дальше, как есть
 }
 
 // ── Диапазоны: линейный и логарифмический ───────────────────────────────────

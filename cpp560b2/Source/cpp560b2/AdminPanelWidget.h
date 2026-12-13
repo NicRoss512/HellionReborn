@@ -21,6 +21,8 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Containers/Ticker.h"
+#include "Framework/Events/KeyEvent.h"    // FKeyEvent — перехват F1 в Slate
+#include "Framework/Commands/Reply.h"     // FReply — возврат обработчика клавиш
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
 #include "AdminPanelWidget.generated.h"
@@ -99,7 +101,8 @@ private:
 
 	// Глобальный Slate-перехват непривязанных клавиш: единственный путь
 	// увидеть F1, пока ввод игры заморожен (режим мыши / FInputModeUIOnly).
-	bool OnUnhandledKeyDown(const FKeyEvent& KeyEvent);
+	// FOnKeyEvent (SlateDelegates.h) возвращает FReply.
+	FReply OnUnhandledKeyDown(const FKeyEvent& KeyEvent);
 
 	// Помощники диапазонов
 	float TToValue(const FSliderRow& R, float T) const;
