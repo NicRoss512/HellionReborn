@@ -122,8 +122,28 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UStaticMeshComponent* GetSurfaceMesh() const { return SurfaceMesh; }
+	UStaticMeshComponent* GetChromosphereMesh() const { return ChromosphereMesh; }
+	UStaticMeshComponent* GetProminenceMesh()   const { return ProminenceMesh; }
+	UStaticMeshComponent* GetCoronaMesh()       const { return CoronaMesh; }
 	UPointLightComponent* GetSunLight() const { return SunLight; }
 	const FSunStarVisualConfig& GetConfig() const { return Config; }
+
+	/**
+	 * Живое обновление параметра материала: пишет Value во все 5 MID
+	 * (поверхность + 3 оболочки + оптический). Если параметра в графе нет —
+	 * молча пропускает. Можно звать из тика (ничего не пересоздаёт).
+	 */
+	void SetMaterialScalar(FName ParamName, float Value);
+
+	/**
+	 * Живые масштабы оболочек (множители от радиуса звезды): пишет Config и
+	 * выставляет локальный Scale мешей (SurfaceMesh не трогает — его Scale
+	 * это и есть радиус звезды).
+	 */
+	void SetShellScales(float ChromosphereScale, float ProminenceScale, float CoronaScale);
+
+	/** Вкл/выкл оптического пост-процесса: вес blendable 0.0 / 1.0. */
+	void SetPostProcessEnabled(bool bEnabled);
 
 protected:
 	UPROPERTY(Transient)

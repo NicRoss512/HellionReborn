@@ -240,3 +240,58 @@ void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		}
 	}
 }
+
+// ── Живые настройки (админ-панель) ──────────────────────────────────────────
+
+void USunStarVisualComponent::SetMaterialScalar(FName ParamName, float Value)
+{
+	UStaticMeshComponent* Meshes[4] = { SurfaceMesh, ChromosphereMesh, ProminenceMesh, CoronaMesh };
+	for (UStaticMeshComponent* M : Meshes)
+	{
+		if (M && M->GetMaterial(0))
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(M->GetMaterial(0)))
+			{
+				MID->SetScalarParameterValue(ParamName, Value);
+			}
+		}
+	}
+	if (OpticalMID)
+	{
+		OpticalMID->SetScalarParameterValue(ParamName, Value);
+	}
+}
+
+void USunStarVisualComponent::SetShellScales(float ChromosphereScale, float ProminenceScale, float CoronaScale)
+{
+	Config.ChromosphereShellScale = ChromosphereScale;
+	Config.ProminenceShellScale = ProminenceScale;
+	Config.CoronaShellScale = CoronaScale;
+
+	const double R = Config.SunRadiusUU;
+	if (R <= 0.0)
+	{
+		return;
+	}
+	if (ChromosphereMesh)
+	{
+		ChromosphereMesh->SetRelativeScale3D(FVector(ChromosphereScale * R / 50.0));
+	}
+	if (ProminenceMesh)
+	{
+		ProminenceMesh->SetRelativeScale3D(FVector(ProminenceScale * R / 50.0));
+	}
+	if (CoronaMesh)
+	{
+		CoronaMesh->SetRelativeScale3D(FVector(CoronaScale * R / 50.0));
+	}
+}
+
+void USunStarVisualComponent::SetPostProcessEnabled(bool bEnabled)
+{
+	if (PPBlendable.IsValid())
+	{
+		PPBlendable->Weight = bEnabled ? 1.0f : 0.0f;
+	}
+	Config.bEnablePostProcess = bEnabled;
+}

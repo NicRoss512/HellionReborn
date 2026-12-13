@@ -1,0 +1,645 @@
+// AdminPanelWidget.cpp — реализация панели админа (см. AdminPanelWidget.h).
+
+#include "AdminPanelWidget.h"
+
+#include "SunStarVisual.h"          // компонент плагина RealisticSun
+#include "RocketActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"            // TActorIterator
+#include "UObject/UObjectIterator.h"// TObjectIterator
+#include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SBox.h"
+#include "Widgets/SBorder.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SScrollBox.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "InputCoreTypes.h"
+
+// ── Мелкие помощники Slate ───────────────────────────────────────────────────
+
+namespace
+{
+	FSlateFontInfo PanelFont(const TCHAR* Family, int32 Size)
+	{
+		return FCoreStyle::GetDefaultFontStyle(Family, Size);
+	}
+
+	const FLinearColor kAccent(1.0f, 0.85f, 0.4f);
+	const FLinearColor kValueColor(0.82f, 0.95f, 0.82f);
+	const FLinearColor kSectionColor(0.55f, 0.75f, 1.0f);
+	const FLinearColor kDimColor(0.75f, 0.78f, 0.82f);
+}
+
+// ── Жизненный цикл ───────────────────────────────────────────────────────────
+
+void UAdminPanelWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	FindActors();
+}
+
+void UAdminPanelWidget::NativeDestruct()
+{
+	if (TickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		TickerHandle.Reset();
+	}
+	Super::NativeDestruct();
+}
+
+TSharedRef<SWidget> UAdminPanelWidget::RebuildWidget()
+{
+	Sliders.Empty();
+	Checks.Empty();
+
+	FindActors();
+
+	// Тик вне slate: работает даже при Collapsed (F1 скрыл панель).
+	if (!TickerHandle.IsValid())
+	{
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UAdminPanelWidget::TickPanel));
+	}
+
+	// Масштабы оболочек — из конфига (он же хранит наши живые правки).
+	if (USunStarVisualComponent* S = Star.Get())
+	{
+		ShellChromo = S->GetConfig().ChromosphereShellScale;
+		ShellProm   = S->GetConfig().ProminenceShellScale;
+		ShellCorona = S->GetConfig().CoronaShellScale;
+	}
+
+	RootPanel = BuildContent();
+	return RootPanel.ToSharedRef();
+}
+
+// ── Поиск акторов ────────────────────────────────────────────────────────────
+
+void UAdminPanelWidget::FindActors()
+{
+	if (!Star.IsValid())
+	{
+		for (TObjectIterator<USunStarVisualComponent> It; It; ++It)
+		{
+			if (It->IsRegistered() && It->GetWorld() && It->GetWorld()->IsGameWorld())
+			{
+				Star = *It;
+				break;
+			}
+		}
+	}
+
+	if (!Rocket.IsValid())
+	{
+		if (UWorld* W = GetWorld())
+		{
+			for (TActorIterator<ARocketActor> It(W); It; ++It)
+			{
+				Rocket = *It;
+				break;
+			}
+		}
+	}
+}
+
+// ── Тик ──────────────────────────────────────────────────────────────────────
+
+bool UAdminPanelWidget::TickPanel(float /*DeltaTime*/)
+{
+	if (!Star.IsValid() || !Rocket.IsValid())
+	{
+		FindActors();
+	}
+
+	HandleAlt();
+	HandleToggle();
+	PollSliders();
+	PollChecks();
+
+	return true; // продолжать тикать
+}
+
+void UAdminPanelWidget::PollSliders()
+{
+	USunStarVisualComponent* S = Star.Get();
+	if (!S)
+	{
+		return;
+	}
+
+	for (FSliderRow& R : Sliders)
+	{
+		if (!R.Slider.IsValid())
+		{
+			continue;
+		}
+		const float T = R.Slider->GetValue();
+		if (FMath::Abs(T - R.LastT) <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		R.LastT = T;
+
+		const float V = TToValue(R, T);
+		R.Apply(V);
+
+		if (R.ValueLabel.IsValid())
+		{
+			R.ValueLabel->SetText(FText::FromString(FormatValue(R, V)));
+		}
+	}
+}
+
+void UAdminPanelWidget::PollChecks()
+{
+	for (FCheckRow& R : Checks)
+	{
+		if (!R.Box.IsValid())
+		{
+			continue;
+		}
+		const bool bNow = R.Box->GetIsChecked();
+		if (bNow == R.bLast)
+		{
+			continue;
+		}
+		R.bLast = bNow;
+		R.Apply(bNow);
+	}
+}
+
+// ── ALT: отдать управление указателю ────────────────────────────────────────
+
+void UAdminPanelWidget::HandleAlt()
+{
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC)
+	{
+		bAltWasDown = false;
+		return;
+	}
+
+	const bool bDown = FSlateApplication::Get().GetModifierKeys().IsAltDown();
+
+	if (bDown && !bAltWasDown)
+	{
+		// ── ALT зажат: курсор + мышь в Slate ──
+		bAltWasDown = true;
+		bSavedCursorVisible = PC->bShowMouseCursor;
+
+		ARocketActor* Rk = Rocket.Get();
+		bSavedRocketControls = Rk ? Rk->bControlsEnabled : false;
+		bWeDisabledRocket = false;
+
+		PC->SetIgnoreMouseInput(true); // гасит и мышь NavCam (EnhancedInput)
+		if (Rk && Rk->bControlsEnabled)
+		{
+			Rk->bControlsEnabled = false; // гасит мишень/клавиши ракеты
+			bWeDisabledRocket = true;
+		}
+
+		PC->bShowMouseCursor = true;
+		FInputModeGameAndUI M;
+		M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		M.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(M);
+	}
+	else if (!bDown && bAltWasDown)
+	{
+		// ── ALT отпущен: вернуть как было ──
+		bAltWasDown = false;
+		PC->SetIgnoreMouseInput(false);
+
+		if (bWeDisabledRocket)
+		{
+			if (ARocketActor* Rk = Rocket.Get())
+			{
+				Rk->bControlsEnabled = true;
+			}
+		}
+
+		PC->bShowMouseCursor = bSavedCursorVisible;
+		if (bSavedCursorVisible)
+		{
+			FInputModeGameAndUI M;
+			M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			M.SetHideCursorDuringCapture(false);
+			PC->SetInputMode(M);
+		}
+		else
+		{
+			FInputModeGameOnly M;
+			PC->SetInputMode(M);
+		}
+	}
+}
+
+// ── F1: скрыть/показать панель ───────────────────────────────────────────────
+
+void UAdminPanelWidget::HandleToggle()
+{
+	const bool bDown = FSlateApplication::Get().GetKeyState(EKeys::F1).IsDown();
+	if (bDown && !bF1WasDown)
+	{
+		bPanelHidden = !bPanelHidden;
+		if (RootPanel.IsValid())
+		{
+			RootPanel->SetVisibility(bPanelHidden ? EVisibility::Collapsed : EVisibility::Visible);
+		}
+	}
+	bF1WasDown = bDown;
+}
+
+// ── Диапазоны: линейный и логарифмический ───────────────────────────────────
+
+float UAdminPanelWidget::TToValue(const FSliderRow& R, float T) const
+{
+	T = FMath::Clamp(T, 0.0f, 1.0f);
+	return R.bLog
+		? R.Min * FMath::Pow(R.Max / R.Min, T)
+		: FMath::Lerp(R.Min, R.Max, T);
+}
+
+float UAdminPanelWidget::ValueToT(const FSliderRow& R, float V) const
+{
+	V = FMath::Clamp(V, R.Min, R.Max);
+	if (R.bLog && R.Min > 0.0f && R.Max > 0.0f)
+	{
+		return FMath::Clamp(FMath::Loge(V / R.Min) / FMath::Loge(R.Max / R.Min), 0.0f, 1.0f);
+	}
+	return (R.Max > R.Min) ? (V - R.Min) / (R.Max - R.Min) : 0.0f;
+}
+
+FString UAdminPanelWidget::FormatValue(const FSliderRow& R, float V) const
+{
+	return FString::Printf(*R.Format, V) + R.Unit;
+}
+
+// ── Сборка Slate ─────────────────────────────────────────────────────────────
+
+TSharedRef<SWidget> UAdminPanelWidget::SectionHeader(const FString& Title)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(Title))
+		.Font(PanelFont(TEXT("Bold"), 12))
+		.ColorAndOpacity(kSectionColor);
+}
+
+TSharedRef<SWidget> UAdminPanelWidget::AddSliderRow(const FString& Label, float InMin, float InMax,
+	bool bInLog, float Initial, const FString& InFormat, const FString& InUnit,
+	TFunction<void(float)> InApply)
+{
+	FSliderRow R;
+	R.Min = InMin;
+	R.Max = InMax;
+	R.bLog = bInLog;
+	R.Format = InFormat;
+	R.Unit = InUnit;
+	R.Apply = MoveTemp(InApply);
+	R.LastT = ValueToT(R, Initial);
+
+	R.ValueLabel = SNew(STextBlock)
+		.Text(FText::FromString(FormatValue(R, Initial)))
+		.Font(PanelFont(TEXT("Regular"), 11))
+		.ColorAndOpacity(kValueColor);
+
+	R.Slider = SNew(SSlider)
+		.Value(R.LastT);
+
+	const TSharedRef<SSlider> SliderRef = R.Slider.ToSharedRef();
+	const TSharedRef<STextBlock> LabelRef = R.ValueLabel.ToSharedRef();
+
+	Sliders.Add(R); // копия — виджеты общие (TSharedPtr), состояние общее
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(0.42f).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(PanelFont(TEXT("Regular"), 11))
+			.ColorAndOpacity(FLinearColor::White)
+		]
+		+ SHorizontalBox::Slot().FillWidth(0.38f).VAlign(VAlign_Center).Padding(6, 0)
+		[
+			SliderRef
+		]
+		+ SHorizontalBox::Slot().FillWidth(0.20f).VAlign(VAlign_Center).HAlign(HAlign_Right)
+		[
+			LabelRef
+		];
+}
+
+TSharedRef<SWidget> UAdminPanelWidget::AddCheckRow(const FString& Label, bool bInitial,
+	TFunction<void(bool)> InApply)
+{
+	FCheckRow R;
+	R.bLast = bInitial;
+	R.Apply = MoveTemp(InApply);
+
+	R.Box = SNew(SCheckBox)
+		.IsChecked(bInitial ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+
+	const TSharedRef<SCheckBox> BoxRef = R.Box.ToSharedRef();
+	Checks.Add(R);
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			BoxRef
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(8, 0)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(PanelFont(TEXT("Regular"), 11))
+			.ColorAndOpacity(FLinearColor::White)
+		];
+}
+
+TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
+{
+	USunStarVisualComponent* S = Star.Get();
+	const FSunStarVisualConfig C = S ? S->GetConfig() : FSunStarVisualConfig();
+
+	TWeakObjectPtr<USunStarVisualComponent> W = Star;
+
+	// Писатель одного scalar-параметра во все MID звезды
+	auto Scalar = [W](const TCHAR* Param)
+	{
+		return [W, Param](float V)
+		{
+			if (USunStarVisualComponent* Comp = W.Get())
+			{
+				Comp->SetMaterialScalar(FName(Param), V);
+			}
+		};
+	};
+
+	// Начальные значения — из конфига звезды (она уже построена к этому моменту)
+	const bool bLightOn = S && S->GetSunLight() && S->GetSunLight()->IsVisible();
+	const bool bSurfV   = S && S->GetSurfaceMesh()     && S->GetSurfaceMesh()->IsVisible();
+	const bool bChromoV = S && S->GetChromosphereMesh() && S->GetChromosphereMesh()->IsVisible();
+	const bool bPromV   = S && S->GetProminenceMesh()   && S->GetProminenceMesh()->IsVisible();
+	const bool bCoronaV = S && S->GetCoronaMesh()       && S->GetCoronaMesh()->IsVisible();
+
+	return SNew(SBox)
+		.WidthOverride(470.0f)
+		.HeightOverride(760.0f)
+	[
+		SNew(SBorder)
+			.Padding(FMargin(12.0f))
+			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f))
+		[
+			SNew(SVerticalBox)
+
+			// ── шапка ──
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("АДМИН-ПАНЕЛЬ")))
+				.Font(PanelFont(TEXT("Bold"), 14))
+				.ColorAndOpacity(kAccent)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("F1 — скрыть/показать · ALT зажать — курсор и мышь · отпустить — ракете")))
+				.Font(PanelFont(TEXT("Regular"), 10))
+				.ColorAndOpacity(kDimColor)
+			]
+
+			// ── прокручиваемое содержимое ──
+			+ SVerticalBox::Slot().FillHeight(1.0f)
+			[
+				SNew(SScrollBox)
+
+				+ SScrollBox::Slot().Padding(0, 0, 0, 4)
+				[
+					SNew(SVerticalBox)
+
+					// ФОТОСФЕРА
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
+					[ SectionHeader(TEXT("ФОТОСФЕРА")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
+						C.SurfaceTemperature, TEXT("%.0f"), TEXT(" K"),
+						Scalar(TEXT("SurfaceTemperature"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
+						C.GranulationScale, TEXT("%.2f"), TEXT("×"),
+						Scalar(TEXT("GranulationScale"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
+						C.GranulationContrast, TEXT("%.2f"), TEXT(""),
+						Scalar(TEXT("GranulationContrast"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
+						C.RotationSpeed, TEXT("%.4g"), TEXT(" °/с"),
+						Scalar(TEXT("RotationSpeed"))) ]
+
+					// СЛОИ
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("СЛОИ")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Хромосфера: яркость"), 0.0f, 3.0f, false,
+						C.ChromosphereIntensity, TEXT("%.2f"), TEXT(""),
+						Scalar(TEXT("ChromosphereIntensity"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Протуберанцы: яркость"), 0.0f, 3.0f, false,
+						C.ProminenceIntensity, TEXT("%.2f"), TEXT(""),
+						Scalar(TEXT("ProminenceIntensity"))) ]
+
+					// КОРОНА
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("КОРОНА")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Корона: яркость"), 0.0f, 3.0f, false,
+						C.CoronaIntensity, TEXT("%.2f"), TEXT(""),
+						Scalar(TEXT("CoronaIntensity"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Корона: охват"), 1.0f, 6.0f, false,
+						C.CoronaExtent, TEXT("%.2f"), TEXT("×"),
+						Scalar(TEXT("CoronaExtent"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Корона: температура"), 1.0e4f, 1.0e8f, true,
+						C.CoronaTemperature, TEXT("%.3g"), TEXT(" K"),
+						Scalar(TEXT("CoronaTemperature"))) ]
+
+					// ОБОЛОЧКИ (масштаб)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("ОБОЛОЧКИ (МАСШТАБ ОТ РАДИУСА)")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
+						ShellChromo, TEXT("%.2f"), TEXT("×"),
+						[this, W](float V)
+						{
+							ShellChromo = V;
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
+						ShellProm, TEXT("%.2f"), TEXT("×"),
+						[this, W](float V)
+						{
+							ShellProm = V;
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
+						ShellCorona, TEXT("%.2f"), TEXT("×"),
+						[this, W](float V)
+						{
+							ShellCorona = V;
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								Comp->SetShellScales(ShellChromo, ShellProm, ShellCorona);
+							}
+						}) ]
+
+					// СВЕТ
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("СВЕТ")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Интенсивность"), 1.0e12f, 1.0e22f, true,
+						(float)C.LightIntensity, TEXT("%.3e"), TEXT(" cd"),
+						[W](float V)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UPointLightComponent* L = Comp->GetSunLight())
+								{
+									L->SetIntensity(V);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("Радиус затухания"), 1.0e6f, 1.0e22f, true,
+						(float)C.LightAttenuationRadius, TEXT("%.3e"), TEXT(""),
+						[W](float V)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UPointLightComponent* L = Comp->GetSunLight())
+								{
+									L->SetAttenuationRadius(V);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
+					[ AddCheckRow(TEXT("Свет включён"), bLightOn,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UPointLightComponent* L = Comp->GetSunLight())
+								{
+									L->SetVisibility(b);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddCheckRow(TEXT("Тени от света"), C.bLightCastShadows,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UPointLightComponent* L = Comp->GetSunLight())
+								{
+									L->SetCastShadows(b);
+								}
+							}
+						}) ]
+
+					// ЭФФЕКТЫ
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("ЭФФЕКТЫ")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
+						C.GodRayIntensity, TEXT("%.2f"), TEXT(""),
+						Scalar(TEXT("GodRayIntensity"))) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
+					[ AddCheckRow(TEXT("Пост-процесс солнца"), C.bEnablePostProcess,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								Comp->SetPostProcessEnabled(b);
+							}
+						}) ]
+
+					// ВИДИМОСТЬ ОБОЛОЧЕК
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 2)
+					[ SectionHeader(TEXT("ВИДИМОСТЬ ОБОЛОЧЕК")) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
+					[ AddCheckRow(TEXT("Фотосфера"), bSurfV,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UStaticMeshComponent* M = Comp->GetSurfaceMesh())
+								{
+									M->SetVisibility(b);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddCheckRow(TEXT("Хромосфера"), bChromoV,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UStaticMeshComponent* M = Comp->GetChromosphereMesh())
+								{
+									M->SetVisibility(b);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddCheckRow(TEXT("Протуберанцы"), bPromV,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UStaticMeshComponent* M = Comp->GetProminenceMesh())
+								{
+									M->SetVisibility(b);
+								}
+							}
+						}) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+					[ AddCheckRow(TEXT("Корона"), bCoronaV,
+						[W](bool b)
+						{
+							if (USunStarVisualComponent* Comp = W.Get())
+							{
+								if (UStaticMeshComponent* M = Comp->GetCoronaMesh())
+								{
+									M->SetVisibility(b);
+								}
+							}
+						}) ]
+
+					// запас высоты снизу, чтобы последний ряд не обрезался
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 12)
+					[
+						SNew(SBox).HeightOverride(8.0f)
+					]
+				]
+			]
+		]
+	];
+}
