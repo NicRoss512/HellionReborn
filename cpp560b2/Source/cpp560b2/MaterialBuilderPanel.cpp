@@ -18,7 +18,7 @@
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/NumericEntryBox.h" // TSharedNumericEntryBox (слайдер + числовой ввод)
+#include "Widgets/Input/SNumericEntryBox.h" // SNumericEntryBox<float> (слайдер + числовой ввод)
 #include "Widgets/Text/STextBlock.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
