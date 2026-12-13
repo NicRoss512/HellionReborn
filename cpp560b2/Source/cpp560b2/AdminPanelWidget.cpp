@@ -20,6 +20,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "InputCoreTypes.h"
+#include "Misc/CString.h"           // FCString::Sprintf
 
 // ── Мелкие помощники Slate ───────────────────────────────────────────────────
 
@@ -165,7 +166,7 @@ void UAdminPanelWidget::PollChecks()
 		{
 			continue;
 		}
-		const bool bNow = R.Box->GetIsChecked();
+		const bool bNow = R.Box->IsChecked();
 		if (bNow == R.bLast)
 		{
 			continue;
@@ -199,24 +200,21 @@ void UAdminPanelWidget::HandleAlt()
 		bSavedRocketControls = Rk ? Rk->bControlsEnabled : false;
 		bWeDisabledRocket = false;
 
-		PC->SetIgnoreMouseInput(true); // гасит и мышь NavCam (EnhancedInput)
 		if (Rk && Rk->bControlsEnabled)
 		{
-			Rk->bControlsEnabled = false; // гасит мишень/клавиши ракеты
+			Rk->bControlsEnabled = false; // страховка: мышь/клавиши ракеты
 			bWeDisabledRocket = true;
 		}
 
 		PC->bShowMouseCursor = true;
-		FInputModeGameAndUI M;
-		M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		M.SetHideCursorDuringCapture(false);
-		PC->SetInputMode(M);
+		// Весь ввод — указателю: игра (мышь NavCam, клавиши, дельта) не получает
+		// ничего, Slate получает всё. SetIgnoreMouseInput в UE5.6 нет.
+		PC->SetInputMode(FInputModeUIOnly());
 	}
 	else if (!bDown && bAltWasDown)
 	{
 		// ── ALT отпущен: вернуть как было ──
 		bAltWasDown = false;
-		PC->SetIgnoreMouseInput(false);
 
 		if (bWeDisabledRocket)
 		{
@@ -246,7 +244,14 @@ void UAdminPanelWidget::HandleAlt()
 
 void UAdminPanelWidget::HandleToggle()
 {
-	const bool bDown = FSlateApplication::Get().GetKeyState(EKeys::F1).IsDown();
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC)
+	{
+		return;
+	}
+	// F1 опрашиваем через ввод игры — так уже работает в RocketActor.
+	const bool bDown = PC->IsInputKeyDown(EKeys::F1);
 	if (bDown && !bF1WasDown)
 	{
 		bPanelHidden = !bPanelHidden;
@@ -280,7 +285,11 @@ float UAdminPanelWidget::ValueToT(const FSliderRow& R, float V) const
 
 FString UAdminPanelWidget::FormatValue(const FSliderRow& R, float V) const
 {
-	return FString::Printf(*R.Format, V) + R.Unit;
+	// UE5.6: FString::Printf требует формат-литерал — для runtime-строки нужен
+	// классический Sprintf.
+	TCHAR Buf[64];
+	FCString::Sprintf(Buf, *R.Format, V);
+	return FString(Buf) + R.Unit;
 }
 
 // ── Сборка Slate ─────────────────────────────────────────────────────────────
@@ -442,7 +451,7 @@ TSharedRef<SWidget> UAdminPanelWidget::BuildContent()
 						Scalar(TEXT("GranulationContrast"))) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
 					[ AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
-						C.RotationSpeed, TEXT("%.4g"), TEXT(" °/с"),
+						C.RotationSpeedDegPerSec, TEXT("%.4g"), TEXT(" °/с"),
 						Scalar(TEXT("RotationSpeed"))) ]
 
 					// СЛОИ
