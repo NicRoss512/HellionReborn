@@ -69,7 +69,7 @@ static FString LoadMat(const TCHAR* LayerName)
 // Замена с логом: если From не найден — файл правили, сообщаем об ошибке.
 static FString ReplaceOrWarn(FString Code, const TCHAR* From, const TCHAR* To, const TCHAR* Ctx)
 {
-	if (Code.Replace(From, To) == 0)
+	if (Code.ReplaceInline(From, To) == 0)
 	{
 		UE_LOG(LogTemp, Error, TEXT("RealisticSun: [%s] pattern not found: %s"), Ctx, From);
 	}

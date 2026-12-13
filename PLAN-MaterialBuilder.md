@@ -49,19 +49,17 @@
 ## 4. План работ (этапы)
 
 1. [x] Раунд 3 grilling — закрыт (все решения приняты).
-2. [ ] **Ядро сборки на лету** в C++: `LoadMatSnippet` (чтение `Mat_*.usf`, вырезание `#include`-строк, `IncludeFilePaths` = SunNoise.ush/SunCommon.ush в `/Plugin/RealisticSun/Private/...`), трансформации `return` → переменные для склеек, конкатенация частей.
-3. [ ] **Сборки слоёв** (файлы-«рецепты» или генератор-код):
-   - [ ] Фотосфера = Granulation + Sunspots + LimbDarkening + Blackbody + склейка (bb×gmod×sb×limb, грейд SDO — из текущего Surface.ush)
-   - [ ] Корона = Mat_Corona (+ return-хвост `float4(EmissiveOut, OpacityOut)`)
-   - [ ] Хромосфера = Mat_Chromosphere
-   - [ ] Протуберанцы = Mat_Prominences (UV из WorldPos: atan2/acos + вращение RotationSpeed)
-   - [ ] Оптика = Mat_GodRays + Mat_LensFlare (или оставить текущий —取决于 раунд3)
-   - [ ] Glow = Mat_Glow, Flare = Mat_Flare, CME = Mat_CME, SolarWind = Mat_SolarWind
-   - [ ] DistanceLOD-вставки, Debug-вкладка
-4. [ ] **Генератор/билдеры**: входы нод по спискам Mat_* (WorldPos/CameraDir/Normal/…), все параметры → AddScalarParameter (дефолты: существующие — наши оттюненные, новые — из SunMaterialManager sandbox), новые `GenerateGlow/Flare/CME/SolarWindMaterial`, меш Glow+Flare в BuildStar.
-5. [ ] **Панель MaterialBuilder**: каркас (дерево Hellion>слои,2 колонки, слайдер+EditTextBox, индекс вкладки), страницы всех слоёв + Система.
+2. [x] **Ядро сборки на лету** в C++: `LoadMat` (чтение `Mat_*.usf`, вырезание `#include` → `IncludeFilePaths` нод), `ReplaceOrWarn`-трансформации return→переменные, конкатенация частей — **`55675ea`**.
+3. [x] **Сборки слоёв** — все10 (коммит `55675ea`, паттерны проверены против файлов: ALL OK):
+   - [x] Фотосфера = Granulation + Sunspots + LimbDarkening + Blackbody + Debug-ветка + склейка
+   - [x] Корона/Хромосфера/Протуберанцы = Mat_* + return-хвост
+   - [x] Оптика = GodRays + LensFlare (скоупы, общий sceneColor)
+   - [x] Glow, Flare, CME, SolarWind
+   - [x] DistanceLOD-prepend (WorldPos-слои), подмена октав FBM (Granulation/Corona/CME)
+4. [x] **Генератор/билдеры** (`55675ea`): все9 Build* с полными входами Mat_* + параметры (дефолты sandbox), GenerateAllMaterials=9, IncludeFilePaths в AddCustomNode, GlowMesh+FlareMesh в BuildStar, +4 MID, SetShellScales(6), SetMaterialScalar по всем MID.
+5. [ ] **Панель MaterialBuilder** — каркас (минимальный фикс под6 арг./CoronaSize уже в `55675ea`; полная переделка: дерево, вкладки,2 колонки, slider+textbox, индекс, селектор объектов — СЛЕДУЮЩИЙ шаг).
 6. [ ] **ТЗ Niagara** (MD-файл с параметрами из R2.1a).
-7. [ ] Статические проверки, сборка пользователя, коммиты по блокам.
+7. [ ] Финальные статические проверки, сборка пользователя, коммиты по блокам.
 8. [ ] Отложено: переименование плагина (R2.4), Niagara (руками), USunParticleEffects.
 
 ## 5. Карта Mat_* → слои/вкладки
