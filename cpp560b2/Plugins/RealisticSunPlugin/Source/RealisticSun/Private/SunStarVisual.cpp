@@ -102,6 +102,12 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	GlowMesh         = MakeShell(Parent, TEXT("SunGlowMesh"), UnitScale * Config.GlowShellScale);
 	FlareMesh        = MakeShell(Parent, TEXT("SunFlareMesh"), UnitScale * Config.FlareShellScale);
 
+	// ---- Legacy-оболочки (вторая звезда, Custom/*.ush): физики нет (NoCollision) ----
+	LegacySurfaceMesh      = MakeShell(Parent, TEXT("LegacySunSurfaceMesh"), UnitScale * Config.LegacySurfaceScale);
+	LegacyChromosphereMesh = MakeShell(Parent, TEXT("LegacySunChromosphereMesh"), UnitScale * Config.LegacyChromosphereScale);
+	LegacyProminenceMesh   = MakeShell(Parent, TEXT("LegacySunProminenceMesh"), UnitScale * Config.LegacyProminenceScale);
+	LegacyCoronaMesh       = MakeShell(Parent, TEXT("LegacySunCoronaMesh"), UnitScale * Config.LegacyCoronaScale);
+
 	// ---- материалы: в редакторе генерируются, в игре загружаются из ассетов ----
 	const FString& Path = Config.MaterialPackagePath;
 	SurfaceMID      = MakeMID(URealisticSunMaterialGenerator::GenerateSurfaceMaterial(Path));
@@ -113,6 +119,11 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	FlareMID        = MakeMID(URealisticSunMaterialGenerator::GenerateFlareMaterial(Path));
 	CMEMID          = MakeMID(URealisticSunMaterialGenerator::GenerateCMEMaterial(Path));
 	SolarWindMID    = MakeMID(URealisticSunMaterialGenerator::GenerateSolarWindMaterial(Path));
+	LegacySurfaceMID      = MakeMID(URealisticSunMaterialGenerator::GenerateSurfaceMaterialOld(Path));
+	LegacyChromosphereMID = MakeMID(URealisticSunMaterialGenerator::GenerateChromosphereMaterialOld(Path));
+	LegacyProminenceMID   = MakeMID(URealisticSunMaterialGenerator::GenerateProminenceMaterialOld(Path));
+	LegacyCoronaMID       = MakeMID(URealisticSunMaterialGenerator::GenerateCoronaMaterialOld(Path));
+	LegacyOpticalMID      = MakeMID(URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterialOld(Path));
 
 	if (SurfaceMesh && SurfaceMID)           SurfaceMesh->SetMaterial(0, SurfaceMID);
 	if (ChromosphereMesh && ChromosphereMID) ChromosphereMesh->SetMaterial(0, ChromosphereMID);
@@ -120,6 +131,10 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	if (CoronaMesh && CoronaMID)             CoronaMesh->SetMaterial(0, CoronaMID);
 	if (GlowMesh && GlowMID)                 GlowMesh->SetMaterial(0, GlowMID);
 	if (FlareMesh && FlareMID)               FlareMesh->SetMaterial(0, FlareMID);
+	if (LegacySurfaceMesh && LegacySurfaceMID)         LegacySurfaceMesh->SetMaterial(0, LegacySurfaceMID);
+	if (LegacyChromosphereMesh && LegacyChromosphereMID) LegacyChromosphereMesh->SetMaterial(0, LegacyChromosphereMID);
+	if (LegacyProminenceMesh && LegacyProminenceMID)   LegacyProminenceMesh->SetMaterial(0, LegacyProminenceMID);
+	if (LegacyCoronaMesh && LegacyCoronaMID)           LegacyCoronaMesh->SetMaterial(0, LegacyCoronaMID);
 
 	if (!SurfaceMID)
 	{
@@ -162,6 +177,34 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	{
 		OpticalMID->SetScalarParameterValue(TEXT("GodRayIntensity"), Config.GodRayIntensity);
 	}
+	if (LegacyCoronaMID)
+	{
+		LegacyCoronaMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), Config.CoronaIntensity);
+		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaExtent"), Config.CoronaExtent);
+		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaTemperature"), Config.CoronaTemperature);
+	}
+	if (LegacyChromosphereMID)
+	{
+		LegacyChromosphereMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		LegacyChromosphereMID->SetScalarParameterValue(TEXT("ChromosphereIntensity"), Config.ChromosphereIntensity);
+	}
+	if (LegacyProminenceMID)
+	{
+		LegacyProminenceMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
+		LegacyProminenceMID->SetScalarParameterValue(TEXT("ProminenceIntensity"), Config.ProminenceIntensity);
+	}
+	if (LegacySurfaceMID)
+	{
+		LegacySurfaceMID->SetScalarParameterValue(TEXT("SurfaceTemperature"), Config.SurfaceTemperature);
+		LegacySurfaceMID->SetScalarParameterValue(TEXT("RotationSpeed"), Config.RotationSpeedDegPerSec);
+		LegacySurfaceMID->SetScalarParameterValue(TEXT("GranulationScale"), Config.GranulationScale);
+		LegacySurfaceMID->SetScalarParameterValue(TEXT("GranulationContrast"), Config.GranulationContrast);
+	}
+	if (LegacyOpticalMID)
+	{
+		LegacyOpticalMID->SetScalarParameterValue(TEXT("GodRayIntensity"), Config.GodRayIntensity);
+	}
 
 	// ---- PointLight в центре звезды (значения по умолчанию подобраны под последнюю планету) ----
 	if (Config.bEnablePointLight)
@@ -193,6 +236,21 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 		else
 		{
 			UE_LOG(LogTemp, Warning, TEXT("SunStarVisual: failed to spawn PostProcessVolume"));
+		}
+	}
+
+	// ---- Legacy PostProcessVolume со старой оптикой (отдельный чекбокс) ----
+	if (Config.bEnableLegacyPostProcess && LegacyOpticalMID)
+	{
+		FActorSpawnParameters SpawnParamsL;
+		SpawnParamsL.Owner = Owner;
+		SpawnParamsL.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		LegacyPPVolume = GetWorld()->SpawnActor<APostProcessVolume>(
+			Owner->GetActorLocation(), FRotator::ZeroRotator, SpawnParamsL);
+		if (LegacyPPVolume)
+		{
+			LegacyPPVolume->bUnbound = true;
+			LegacyPPVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, LegacyOpticalMID));
 		}
 	}
 
@@ -361,5 +419,87 @@ void USunStarVisualComponent::SetPostProcessEnabled(bool bEnabled)
 	if (bEnabled)
 	{
 		PPVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, OpticalMID));
+	}
+}
+
+// ── Legacy-звезда (Custom/*.ush): отдельное управление ─────────────────────
+
+void USunStarVisualComponent::SetMaterialLegacyScalar(FName ParamName, float Value)
+{
+	UStaticMeshComponent* Meshes[4] = { LegacySurfaceMesh, LegacyChromosphereMesh, LegacyProminenceMesh, LegacyCoronaMesh };
+	for (UStaticMeshComponent* M : Meshes)
+	{
+		if (M && M->GetMaterial(0))
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(M->GetMaterial(0)))
+			{
+				MID->SetScalarParameterValue(ParamName, Value);
+			}
+		}
+	}
+	if (LegacyOpticalMID)
+	{
+		LegacyOpticalMID->SetScalarParameterValue(ParamName, Value);
+	}
+}
+
+void USunStarVisualComponent::SetLegacyShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale)
+{
+	Config.LegacySurfaceScale = SurfaceScale;
+	Config.LegacyChromosphereScale = ChromosphereScale;
+	Config.LegacyProminenceScale = ProminenceScale;
+	Config.LegacyCoronaScale = CoronaScale;
+
+	const double R = Config.SunRadiusUU;
+	if (R <= 0.0)
+	{
+		return;
+	}
+	if (LegacySurfaceMesh)
+	{
+		LegacySurfaceMesh->SetRelativeScale3D(FVector(SurfaceScale * R / 50.0));
+	}
+	if (LegacyChromosphereMesh)
+	{
+		LegacyChromosphereMesh->SetRelativeScale3D(FVector(ChromosphereScale * R / 50.0));
+	}
+	if (LegacyProminenceMesh)
+	{
+		LegacyProminenceMesh->SetRelativeScale3D(FVector(ProminenceScale * R / 50.0));
+	}
+	if (LegacyCoronaMesh)
+	{
+		LegacyCoronaMesh->SetRelativeScale3D(FVector(CoronaScale * R / 50.0));
+	}
+}
+
+void USunStarVisualComponent::SetLegacyPostProcessEnabled(bool bEnabled)
+{
+	Config.bEnableLegacyPostProcess = bEnabled;
+	if (!bEnabled)
+	{
+		if (LegacyPPVolume)
+		{
+			LegacyPPVolume->Destroy();
+			LegacyPPVolume = nullptr;
+		}
+		return;
+	}
+	if (LegacyPPVolume || !LegacyOpticalMID)
+	{
+		return; // уже включён, или материалов нет
+	}
+	if (AActor* Owner = GetOwner())
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = Owner;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		LegacyPPVolume = GetWorld()->SpawnActor<APostProcessVolume>(
+			Owner->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+		if (LegacyPPVolume)
+		{
+			LegacyPPVolume->bUnbound = true;
+			LegacyPPVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, LegacyOpticalMID));
+		}
 	}
 }

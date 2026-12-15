@@ -50,6 +50,13 @@ struct REALISTICSUN_API FSunStarVisualConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Geometry")
 	float FlareShellScale = 1.001f;
 
+	// Legacy-звезда (Custom/*.ush): обычные масштабы (1x), отдельное управление.
+	float LegacySurfaceScale = 1.0f;
+	float LegacyChromosphereScale = 1.05f;
+	float LegacyProminenceScale = 1.4f;
+	float LegacyCoronaScale = 2.6f;
+	bool bEnableLegacyPostProcess = false;
+
 	// ----- параметры материалов -----
 	/** Скорость вращения поверхности, град/сек (360 / период_сек). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
@@ -139,6 +146,10 @@ public:
 	UStaticMeshComponent* GetCoronaMesh()       const { return CoronaMesh; }
 	UStaticMeshComponent* GetGlowMesh()         const { return GlowMesh; }
 	UStaticMeshComponent* GetFlareMesh()        const { return FlareMesh; }
+	UStaticMeshComponent* GetLegacySurfaceMesh()      const { return LegacySurfaceMesh; }
+	UStaticMeshComponent* GetLegacyChromosphereMesh() const { return LegacyChromosphereMesh; }
+	UStaticMeshComponent* GetLegacyProminenceMesh()   const { return LegacyProminenceMesh; }
+	UStaticMeshComponent* GetLegacyCoronaMesh()       const { return LegacyCoronaMesh; }
 	UPointLightComponent* GetSunLight() const { return SunLight; }
 	const FSunStarVisualConfig& GetConfig() const { return Config; }
 
@@ -158,6 +169,13 @@ public:
 
 	/** Вкл/выкл оптического пост-процесса: вес blendable 0.0 / 1.0. */
 	void SetPostProcessEnabled(bool bEnabled);
+
+	/** Legacy: пишет параметр только в Legacy-MID (4 оболочки + оптика-old). */
+	void SetMaterialLegacyScalar(FName ParamName, float Value);
+	/** Legacy: масштабы4 Legacy-оболочек. */
+	void SetLegacyShellScales(float SurfaceScale, float ChromosphereScale, float ProminenceScale, float CoronaScale);
+	/** Legacy: вкл/выкл отдельного PostProcessVolume со старой оптикой. */
+	void SetLegacyPostProcessEnabled(bool bEnabled);
 
 protected:
 	UPROPERTY(Transient)
@@ -204,6 +222,18 @@ protected:
 
 	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* SolarWindMID;
+
+	// ---- Legacy-звезда (Custom/*.ush):4 сферы + оптика-old, без физики ----
+	UStaticMeshComponent* LegacySurfaceMesh;
+	UStaticMeshComponent* LegacyChromosphereMesh;
+	UStaticMeshComponent* LegacyProminenceMesh;
+	UStaticMeshComponent* LegacyCoronaMesh;
+	UMaterialInstanceDynamic* LegacySurfaceMID;
+	UMaterialInstanceDynamic* LegacyChromosphereMID;
+	UMaterialInstanceDynamic* LegacyProminenceMID;
+	UMaterialInstanceDynamic* LegacyCoronaMID;
+	UMaterialInstanceDynamic* LegacyOpticalMID;
+	APostProcessVolume* LegacyPPVolume;
 
 	UPROPERTY(Transient)
 	UPointLightComponent* SunLight;
