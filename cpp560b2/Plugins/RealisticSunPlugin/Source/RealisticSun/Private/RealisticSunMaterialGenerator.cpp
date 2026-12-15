@@ -537,6 +537,94 @@ UMaterialExpressionPower* URealisticSunMaterialGenerator::AddPower(
 // Public Interface - Generate Materials
 // ============================================
 
+
+// ── Legacy (Custom/*.ush) ──
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateSurfaceMaterialOld(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunSurfaceOld");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildSurfaceMaterialGraphOld(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated surface (legacy): %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateCoronaMaterialOld(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunCoronaOld");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildCoronaMaterialGraphOld(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated corona (legacy): %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateChromosphereMaterialOld(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunChromosphereOld");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildChromosphereMaterialGraphOld(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated chromosphere (legacy): %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateProminenceMaterialOld(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("M_SunProminenceOld");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildProminenceMaterialGraphOld(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated prominence (legacy): %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
+UMaterialInterface* URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterialOld(const FString& PackagePath, bool bVulkanTarget)
+{
+	FString MaterialName = TEXT("PP_SolarOpticalEffectsOld");
+	UMaterial* Material = CreateMaterialAsset(PackagePath, MaterialName);
+
+#if WITH_EDITOR
+	if (Material)
+	{
+		BuildOpticalEffectsMaterialGraphOld(Material, bVulkanTarget);
+		SaveMaterialAsset(Material);
+		UE_LOG(LogTemp, Log, TEXT("Generated optical (PP) (legacy): %s%s"), *PackagePath, *MaterialName);
+	}
+#endif
+
+	return Material;
+}
+
 void URealisticSunMaterialGenerator::GenerateAllMaterials(const FSunMaterialConfig& Config)
 {
 	FString OutputPath = Config.OutputPath;
@@ -551,7 +639,14 @@ void URealisticSunMaterialGenerator::GenerateAllMaterials(const FSunMaterialConf
 	UMaterialInterface* CMEMat = GenerateCMEMaterial(OutputPath, Config.bVulkanOptimizations);
 	UMaterialInterface* SolarWindMat = GenerateSolarWindMaterial(OutputPath, Config.bVulkanOptimizations);
 
-	UE_LOG(LogTemp, Log, TEXT("Generated all sun materials at: %s"), *OutputPath);
+	// Legacy (ветка pre-mat-adaptation): M_Sun*Old + PP_SolarOpticalEffectsOld
+	UMaterialInterface* SurfaceMatOld = GenerateSurfaceMaterialOld(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* CoronaMatOld = GenerateCoronaMaterialOld(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* ChromosphereMatOld = GenerateChromosphereMaterialOld(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* ProminenceMatOld = GenerateProminenceMaterialOld(OutputPath, Config.bVulkanOptimizations);
+	UMaterialInterface* OpticalEffectsMatOld = GenerateOpticalEffectsMaterialOld(OutputPath, Config.bVulkanOptimizations);
+
+	UE_LOG(LogTemp, Log, TEXT("Generated all sun materials (9 new + 5 legacy) at: %s"), *OutputPath);
 }
 
 UMaterialInterface* URealisticSunMaterialGenerator::GenerateSurfaceMaterial(const FString& PackagePath, bool bVulkanTarget)

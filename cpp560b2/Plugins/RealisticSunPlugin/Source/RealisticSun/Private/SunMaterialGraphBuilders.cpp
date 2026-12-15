@@ -66,6 +66,22 @@ static FString LoadMat(const TCHAR* LayerName)
 	return Out;
 }
 
+// Читает Shaders/Private/Custom/<Name>.ush — Legacy-шейдеры из ветки pre-mat-adaptation.
+static FString LoadOld(const TCHAR* Name)
+{
+	static const FString OldDir = FPaths::Combine(
+		IPluginManager::Get().FindPlugin(TEXT("RealisticSun"))->GetBaseDir(),
+		TEXT("Shaders/Private/Custom"));
+	const FString Path = FPaths::Combine(OldDir, FString::Printf(TEXT("%s.ush"), Name));
+	FString Code;
+	if (!FFileHelper::LoadFileToString(Code, *Path))
+	{
+		UE_LOG(LogTemp, Error, TEXT("RealisticSun: old shader snippet not found: %s"), *Path);
+		return FString();
+	}
+	return Code;
+}
+
 // Замена с логом: если From не найден — файл правили, сообщаем об ошибке.
 static FString ReplaceOrWarn(FString Code, const TCHAR* From, const TCHAR* To, const TCHAR* Ctx)
 {
@@ -551,7 +567,7 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Mat
 	UMaterialExpressionScalarParameter* PlasmaSpeedParam = AddScalarParameter(Material, TEXT("PlasmaSpeed"), 0.1f, FVector2D(-600, 660), TEXT("Prominence"));
 	UMaterialExpressionScalarParameter* PlasmaScaleParam = AddScalarParameter(Material, TEXT("PlasmaScale"), 5.0f, FVector2D(-600, 780), TEXT("Prominence"));
 	UMaterialExpressionScalarParameter* ThicknessParam = AddScalarParameter(Material, TEXT("Thickness"), 0.3f, FVector2D(-600, 900), TEXT("Prominence"));
-	UMaterialExpressionScalarParameter* LifePhaseParam = AddScalarParameter(Material, TEXT("LifePhase"), 0.0f, FVector2D(-600, 1020), TEXT("Prominence"));
+	UMaterialExpressionScalarParameter* LifePhaseParam = AddScalarParameter(Material, TEXT("LifePhase"), 0.5f, FVector2D(-600, 1020), TEXT("Prominence"));
 	UMaterialExpressionScalarParameter* TurbParam = AddScalarParameter(Material, TEXT("Turbulence"), 0.4f, FVector2D(-600, 1140), TEXT("Prominence"));
 	UMaterialExpressionScalarParameter* LODNearParam = AddScalarParameter(Material, TEXT("LODNear"), 1.0e10f, FVector2D(-600, 1260), TEXT("LOD"));
 	UMaterialExpressionScalarParameter* LODFarParam = AddScalarParameter(Material, TEXT("LODFar"), 1.0e11f, FVector2D(-600, 1380), TEXT("LOD"));
@@ -830,7 +846,7 @@ void URealisticSunMaterialGenerator::BuildCMEMaterialGraph(UMaterial* Material, 
 	UMaterialExpressionVectorParameter* DirectionParam = AddVectorParameter(
 		Material, TEXT("CMEDirection"), FLinearColor(1.0f, 0.0f, 0.0f, 0.0f),
 		FVector2D(-600, 420), TEXT("CME"));
-	UMaterialExpressionScalarParameter* PhaseParam = AddScalarParameter(Material, TEXT("CMEPhase"), 0.0f, FVector2D(-600, 540), TEXT("CME"));
+	UMaterialExpressionScalarParameter* PhaseParam = AddScalarParameter(Material, TEXT("CMEPhase"), 0.5f, FVector2D(-600, 540), TEXT("CME"));
 	UMaterialExpressionScalarParameter* SpeedParam = AddScalarParameter(Material, TEXT("CMESpeed"), 1.0f, FVector2D(-600, 660), TEXT("CME"));
 	UMaterialExpressionScalarParameter* SpreadParam = AddScalarParameter(Material, TEXT("CMESpread"), 0.5f, FVector2D(-600, 780), TEXT("CME"));
 	UMaterialExpressionVectorParameter* ColorParam = AddVectorParameter(
@@ -924,6 +940,281 @@ void URealisticSunMaterialGenerator::BuildSolarWindMaterialGraph(UMaterial* Mate
 #if WITH_EDITOR
 	Material->GetEditorOnlyData()->EmissiveColor.Expression = WindNode;
 	Material->GetEditorOnlyData()->Opacity.Expression = AddConstant(Material, 1.0f, FVector2D(600, 260));
+	Material->PostEditChange();
+#endif
+}
+
+
+// ============================================
+// Legacy Build* (Custom/*.ush, ветка pre-mat-adaptation)
+// ============================================
+
+void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraphOld(UMaterial* Material, bool bVulkanTarget)
+{
+	// Фотосфера: клеточная грануляция, кластеры пятен, фракулы, лимб-затемнение.
+	if (!Material) return;
+
+	Material->BlendMode = BLEND_Opaque;
+	Material->SetShadingModel(MSM_Unlit);
+	Material->TwoSided = false;
+
+	// ---- выражения и параметры ----
+	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
+	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
+	UMaterialExpressionVertexNormalWS* VertexNormal = AddVertexNormal(Material, FVector2D(-600, -60));
+	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, 60));
+
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 180), TEXT("Runtime"));
+
+	UMaterialExpressionScalarParameter* TempParam = AddScalarParameter(Material, TEXT("SurfaceTemperature"), 5778.0f, FVector2D(-600, 300), TEXT("Sun Physics"));
+	UMaterialExpressionScalarParameter* GranScaleParam = AddScalarParameter(Material, TEXT("GranulationScale"), 1.0f, FVector2D(-600, 420), TEXT("Surface Features"));
+	UMaterialExpressionScalarParameter* GranContrastParam = AddScalarParameter(Material, TEXT("GranulationContrast"), 0.35f, FVector2D(-600, 540), TEXT("Surface Features"));
+	UMaterialExpressionScalarParameter* RotationParam = AddScalarParameter(Material, TEXT("RotationSpeed"), 0.0042f, FVector2D(-600, 660), TEXT("Sun Physics"));
+
+	FString SurfaceHLSL = LoadOld(TEXT("Surface"));
+
+	UMaterialExpressionCustom* SurfaceNode = AddCustomNode(
+		Material, TEXT("SunSurface"), SurfaceHLSL,
+		{
+			TEXT("WorldPosition"), TEXT("WorldNormal"), TEXT("SunCenter"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Temperature"),
+			TEXT("GranScale"), TEXT("GranContrast"), TEXT("RotationSpeed")
+		},
+		FVector2D(0, 0),
+		3 // CMOT_Float4 (return float4)
+	);
+
+	if (SurfaceNode)
+	{
+		// Inputs[0..N-1] — детерминированная индексация (см. AddCustomNode)
+		SurfaceNode->Inputs[0].Input.Expression = WorldPos;
+		SurfaceNode->Inputs[1].Input.Expression = VertexNormal;
+		SurfaceNode->Inputs[2].Input.Expression = SunCenter;
+		SurfaceNode->Inputs[3].Input.Expression = CameraPosParam;
+		SurfaceNode->Inputs[4].Input.Expression = TimeParam;
+		SurfaceNode->Inputs[5].Input.Expression = TempParam;
+		SurfaceNode->Inputs[6].Input.Expression = GranScaleParam;
+		SurfaceNode->Inputs[7].Input.Expression = GranContrastParam;
+		SurfaceNode->Inputs[8].Input.Expression = RotationParam;
+	}
+
+#if WITH_EDITOR
+	Material->GetEditorOnlyData()->EmissiveColor.Expression = SurfaceNode;
+	Material->PostEditChange();
+#endif
+}
+
+void URealisticSunMaterialGenerator::BuildCoronaMaterialGraphOld(UMaterial* Material, bool bVulkanTarget)
+{
+	// Корона: аддитивное свечение, окклюзия фотосферой работает изнутри и снаружи.
+	if (!Material) return;
+
+	Material->BlendMode = BLEND_Additive;
+	Material->SetShadingModel(MSM_Unlit);
+	Material->TwoSided = true;
+
+	// ---- выражения и параметры ----
+	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
+	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
+	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
+
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
+	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("CoronaIntensity"), 1.0f, FVector2D(-600, 300), TEXT("Corona"));
+	UMaterialExpressionScalarParameter* ExtentParam = AddScalarParameter(Material, TEXT("CoronaExtent"), 2.5f, FVector2D(-600, 420), TEXT("Corona"));
+	UMaterialExpressionScalarParameter* CoronaTempParam = AddScalarParameter(Material, TEXT("CoronaTemperature"), 2000000.0f, FVector2D(-600, 540), TEXT("Corona"));
+
+	FString CoronaHLSL = LoadOld(TEXT("Corona"));
+
+	UMaterialExpressionCustom* CoronaNode = AddCustomNode(
+		Material, TEXT("SunCorona"), CoronaHLSL,
+		{
+			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity"),
+			TEXT("Extent"), TEXT("CoronaTemperature")
+		},
+		FVector2D(0, 0),
+		3 // CMOT_Float4
+	);
+
+	if (CoronaNode)
+	{
+		CoronaNode->Inputs[0].Input.Expression = WorldPos;
+		CoronaNode->Inputs[1].Input.Expression = SunCenter;
+		CoronaNode->Inputs[2].Input.Expression = SunRadiusParam;
+		CoronaNode->Inputs[3].Input.Expression = CameraPosParam;
+		CoronaNode->Inputs[4].Input.Expression = TimeParam;
+		CoronaNode->Inputs[5].Input.Expression = IntensityParam;
+		CoronaNode->Inputs[6].Input.Expression = ExtentParam;
+		CoronaNode->Inputs[7].Input.Expression = CoronaTempParam;
+	}
+
+#if WITH_EDITOR
+	Material->GetEditorOnlyData()->EmissiveColor.Expression = CoronaNode;
+	// аддитивный бленд: непрозрачность 1, яркость целиком в RGB
+	Material->GetEditorOnlyData()->Opacity.Expression = AddConstant(Material, 1.0f, FVector2D(600, 260));
+	Material->PostEditChange();
+#endif
+}
+
+void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraphOld(UMaterial* Material, bool bVulkanTarget)
+{
+	// Хромосфера: рваное H-альфа кольцо у лимба + спикулы, аддитивно.
+	if (!Material) return;
+
+	Material->BlendMode = BLEND_Additive;
+	Material->SetShadingModel(MSM_Unlit);
+	Material->TwoSided = true;
+
+	// ---- выражения и параметры ----
+	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
+	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
+	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
+
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
+	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("ChromosphereIntensity"), 0.8f, FVector2D(-600, 300), TEXT("Chromosphere"));
+
+	FString ChromosphereHLSL = LoadOld(TEXT("Chromosphere"));
+
+	UMaterialExpressionCustom* ChromosphereNode = AddCustomNode(
+		Material, TEXT("SunChromosphere"), ChromosphereHLSL,
+		{
+			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity")
+		},
+		FVector2D(0, 0),
+		3 // CMOT_Float4
+	);
+
+	if (ChromosphereNode)
+	{
+		ChromosphereNode->Inputs[0].Input.Expression = WorldPos;
+		ChromosphereNode->Inputs[1].Input.Expression = SunCenter;
+		ChromosphereNode->Inputs[2].Input.Expression = SunRadiusParam;
+		ChromosphereNode->Inputs[3].Input.Expression = CameraPosParam;
+		ChromosphereNode->Inputs[4].Input.Expression = TimeParam;
+		ChromosphereNode->Inputs[5].Input.Expression = IntensityParam;
+	}
+
+#if WITH_EDITOR
+	Material->GetEditorOnlyData()->EmissiveColor.Expression = ChromosphereNode;
+	Material->GetEditorOnlyData()->Opacity.Expression = AddConstant(Material, 1.0f, FVector2D(600, 260));
+	Material->PostEditChange();
+#endif
+}
+
+void URealisticSunMaterialGenerator::BuildProminenceMaterialGraphOld(UMaterial* Material, bool bVulkanTarget)
+{
+	// Протуберанцы: аддитивные радиальные нити вне диска (оболочка ~1.4 R).
+	if (!Material) return;
+
+	Material->BlendMode = BLEND_Additive;
+	Material->SetShadingModel(MSM_Unlit);
+	Material->TwoSided = true;
+
+	// ---- выражения и параметры ----
+	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
+	UMaterialExpressionWorldPosition* WorldPos = AddWorldPosition(Material, FVector2D(-600, -180));
+	UMaterialExpressionObjectPositionWS* SunCenter = MakeExpr<UMaterialExpressionObjectPositionWS>(Material, FVector2D(-600, -60));
+
+	UMaterialExpressionVectorParameter* CameraPosParam = AddVectorParameter(
+		Material, TEXT("CameraPos"), FLinearColor(0.0f, 0.0f, 100000.0f, 0.0f),
+		FVector2D(-600, 60), TEXT("Runtime"));
+	UMaterialExpressionScalarParameter* SunRadiusParam = AddScalarParameter(Material, TEXT("SunRadius"), 1000.0f, FVector2D(-600, 180), TEXT("Sun Physics"));
+	UMaterialExpressionScalarParameter* IntensityParam = AddScalarParameter(Material, TEXT("ProminenceIntensity"), 1.0f, FVector2D(-600, 300), TEXT("Prominence"));
+
+	FString ProminenceHLSL = LoadOld(TEXT("Prominence"));
+
+	UMaterialExpressionCustom* ProminenceNode = AddCustomNode(
+		Material, TEXT("SunProminence"), ProminenceHLSL,
+		{
+			TEXT("WorldPosition"), TEXT("SunCenter"), TEXT("SunRadius"),
+			TEXT("CameraPos"), TEXT("Time"), TEXT("Intensity")
+		},
+		FVector2D(0, 0),
+		3 // CMOT_Float4
+	);
+
+	if (ProminenceNode)
+	{
+		ProminenceNode->Inputs[0].Input.Expression = WorldPos;
+		ProminenceNode->Inputs[1].Input.Expression = SunCenter;
+		ProminenceNode->Inputs[2].Input.Expression = SunRadiusParam;
+		ProminenceNode->Inputs[3].Input.Expression = CameraPosParam;
+		ProminenceNode->Inputs[4].Input.Expression = TimeParam;
+		ProminenceNode->Inputs[5].Input.Expression = IntensityParam;
+	}
+
+#if WITH_EDITOR
+	Material->GetEditorOnlyData()->EmissiveColor.Expression = ProminenceNode;
+	Material->GetEditorOnlyData()->Opacity.Expression = AddConstant(Material, 1.0f, FVector2D(600, 260));
+	Material->PostEditChange();
+#endif
+}
+
+void URealisticSunMaterialGenerator::BuildOpticalEffectsMaterialGraphOld(UMaterial* Material, bool bVulkanTarget)
+{
+	// Пост-процесс: гало, лучи диафрагмы, гости объектива.
+	// ВАЖНО (SM6): в PostProcess-домене SceneColor недоступен — только
+	// SceneTexture = PostProcessInput0 (иначе ошибка "Only 'surface' domain...").
+	// Назначение: PostProcessVolume (unbound, спавнит StarVisual) → blendable.
+	if (!Material) return;
+
+	Material->MaterialDomain = EMaterialDomain::MD_PostProcess;
+	Material->BlendMode = BLEND_Opaque;
+	Material->SetShadingModel(MSM_Unlit);
+	Material->TwoSided = false;
+
+	// ---- выражения и параметры ----
+	UMaterialExpressionTime* TimeParam = AddTime(Material, FVector2D(-600, -300));
+
+	UMaterialExpressionSceneTexture* SceneTex = MakeExpr<UMaterialExpressionSceneTexture>(Material, FVector2D(-600, -180));
+	SceneTex->SceneTextureId = PPI_PostProcessInput0; // ← обязателен для PostProcess-домена
+
+	UMaterialExpressionTextureCoordinate* TexCoord = MakeExpr<UMaterialExpressionTextureCoordinate>(Material, FVector2D(-600, -60));
+
+	UMaterialExpressionViewSize* ViewSize = MakeExpr<UMaterialExpressionViewSize>(Material, FVector2D(-600, 60));
+
+	UMaterialExpressionVectorParameter* SunScreenPosParam = AddVectorParameter(
+		Material, TEXT("SunScreenPos"), FLinearColor(0.5f, 0.5f, 0.0f, 0.0f),
+		FVector2D(-600, 180), TEXT("God Rays"));
+
+	UMaterialExpressionScalarParameter* GodRayIntensity = AddScalarParameter(
+		Material, TEXT("GodRayIntensity"), 1.0f, FVector2D(-600, 300), TEXT("God Rays"));
+
+	FString OpticalHLSL = LoadOld(TEXT("Optical"));
+
+	UMaterialExpressionCustom* OpticalNode = AddCustomNode(
+		Material, TEXT("SolarOpticalEffects"), OpticalHLSL,
+		{
+			TEXT("SceneColor"), TEXT("ScreenUV"), TEXT("SunScreenPos"),
+			TEXT("ViewSize"), TEXT("Time"), TEXT("Intensity")
+		},
+		FVector2D(0, 0),
+		3 // CMOT_Float4
+	);
+
+	if (OpticalNode)
+	{
+		OpticalNode->Inputs[0].Input.Expression = SceneTex;
+		OpticalNode->Inputs[1].Input.Expression = TexCoord;
+		OpticalNode->Inputs[2].Input.Expression = SunScreenPosParam;
+		OpticalNode->Inputs[3].Input.Expression = ViewSize;
+		OpticalNode->Inputs[4].Input.Expression = TimeParam;
+		OpticalNode->Inputs[5].Input.Expression = GodRayIntensity;
+	}
+
+#if WITH_EDITOR
+	Material->GetEditorOnlyData()->EmissiveColor.Expression = OpticalNode;
 	Material->PostEditChange();
 #endif
 }

@@ -175,6 +175,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sun Materials")
 	static UMaterialInterface* GenerateSolarWindMaterial(const FString& PackagePath, bool bVulkanTarget = true);
 
+	// ── Legacy (ветка pre-mat-adaptation, Custom/*.ush): M_Sun*Old ──
+	static UMaterialInterface* GenerateSurfaceMaterialOld(const FString& PackagePath, bool bVulkanTarget = true);
+	static UMaterialInterface* GenerateCoronaMaterialOld(const FString& PackagePath, bool bVulkanTarget = true);
+	static UMaterialInterface* GenerateChromosphereMaterialOld(const FString& PackagePath, bool bVulkanTarget = true);
+	static UMaterialInterface* GenerateProminenceMaterialOld(const FString& PackagePath, bool bVulkanTarget = true);
+	static UMaterialInterface* GenerateOpticalEffectsMaterialOld(const FString& PackagePath, bool bVulkanTarget = true);
+
 	// ============== Shader Code Access ==============
 
 	/** Get all shader code from .usf files */
@@ -361,6 +368,13 @@ private:
 
 	/** Build solar wind particle material graph (Mat_SolarWind) */
 	static void BuildSolarWindMaterialGraph(UMaterial* Material, bool bVulkanTarget);
+
+	// ── Legacy: графы из Custom/*.ush (старые входы/параметры, без LOD/Debug) ──
+	static void BuildSurfaceMaterialGraphOld(UMaterial* Material, bool bVulkanTarget);
+	static void BuildCoronaMaterialGraphOld(UMaterial* Material, bool bVulkanTarget);
+	static void BuildChromosphereMaterialGraphOld(UMaterial* Material, bool bVulkanTarget);
+	static void BuildProminenceMaterialGraphOld(UMaterial* Material, bool bVulkanTarget);
+	static void BuildOpticalEffectsMaterialGraphOld(UMaterial* Material, bool bVulkanTarget);
 
 	// ============== Composite Shader Builders ==============
 
