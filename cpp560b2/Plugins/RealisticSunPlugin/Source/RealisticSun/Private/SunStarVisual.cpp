@@ -72,6 +72,11 @@ void USunStarVisualComponent::SetCameraParam(const FVector& CamLocation)
 	if (ChromosphereMID) ChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
 	if (ProminenceMID)   ProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
 	if (CoronaMID)       CoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	// Legacy (Hellion Old):4 сферы + оптика-old нуждаются в камере так же
+	if (LegacySurfaceMID)      LegacySurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (LegacyChromosphereMID) LegacyChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (LegacyProminenceMID)   LegacyProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (LegacyCoronaMID)       LegacyCoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
 }
 
 void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarVisualConfig& InConfig)
@@ -310,7 +315,15 @@ void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType
 				SunScreen = FLinearColor(-10.0f, -10.0f, 0.0f, 0.0f);
 			}
 			OpticalMID->SetVectorParameterValue(TEXT("SunScreenPos"), SunScreen);
+			if (LegacyOpticalMID)
+			{
+				LegacyOpticalMID->SetVectorParameterValue(TEXT("SunScreenPos"), SunScreen);
+			}
 		}
+	}
+	else if (LegacyOpticalMID)
+	{
+		// OpticalMID есть всегда после BuildStar — ветка нужна для полноты
 	}
 }
 

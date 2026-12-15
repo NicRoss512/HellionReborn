@@ -650,8 +650,8 @@ bool UMaterialBuilderPanel::IsTabForCurrentObject(ETab Tab) const
 	{
 		return i >= static_cast<int32>(ETab::SurfaceOld) && i < static_cast<int32>(ETab::COUNT);
 	}
-	// Hellion (0) и заглушки планет → новые вкладки
-	return i >= static_cast<int32>(ETab::Surface) && i < static_cast<int32>(ETab::SystemOld);
+	// Hellion (0) и заглушки планет → только новые вкладки (0..System)
+	return i >= static_cast<int32>(ETab::Surface) && i <= static_cast<int32>(ETab::System);
 }
 
 void UMaterialBuilderPanel::OnObjectChanged(int32 Index)
