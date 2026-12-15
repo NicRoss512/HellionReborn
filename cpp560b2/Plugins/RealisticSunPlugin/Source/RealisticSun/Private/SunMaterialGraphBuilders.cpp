@@ -308,7 +308,10 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraph(UMaterial* Materi
 	// Фотосфера: Mat_Granulation+Sunspots+LimbDarkening+Blackbody, склейка, Debug, LOD.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Opaque;
 	Material->SetShadingModel(MSM_Unlit);
@@ -394,7 +397,10 @@ void URealisticSunMaterialGenerator::BuildCoronaMaterialGraph(UMaterial* Materia
 	// Корона: Mat_Corona (K/F-корона, стримеры, петли, турбулентность), аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -482,7 +488,10 @@ void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraph(UMaterial* M
 	// Хромосфера: Mat_Chromosphere (Hα свечение + спикулы), аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -551,7 +560,10 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraph(UMaterial* Mat
 	// Протуберанцы: Mat_Prominences (плазменные дуги, curl noise, волокна), аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -629,7 +641,10 @@ void URealisticSunMaterialGenerator::BuildOpticalEffectsMaterialGraph(UMaterial*
 	// SceneTexture = PostProcessInput0. Назначение: PostProcessVolume → blendable.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->MaterialDomain = EMaterialDomain::MD_PostProcess;
 	Material->BlendMode = BLEND_Opaque;
@@ -716,7 +731,10 @@ void URealisticSunMaterialGenerator::BuildGlowMaterialGraph(UMaterial* Material,
 	// Glow: Mat_Glow — мягкая атмосферная ореол-оболочка, аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -785,7 +803,10 @@ void URealisticSunMaterialGenerator::BuildFlareMaterialGraph(UMaterial* Material
 	// Flare: Mat_Flare — вспышки на поверхности (UV-слой), аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -843,7 +864,10 @@ void URealisticSunMaterialGenerator::BuildCMEMaterialGraph(UMaterial* Material, 
 	// Niagara-мешу/системе, когда ассет будет собран в редакторе), аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -924,7 +948,10 @@ void URealisticSunMaterialGenerator::BuildSolarWindMaterialGraph(UMaterial* Mate
 	// аддитивно; применяется к системе после сборки ассета в редакторе.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -972,7 +999,10 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraphOld(UMaterial* Mat
 	// Фотосфера: клеточная грануляция, кластеры пятен, фракулы, лимб-затемнение.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Opaque;
 	Material->SetShadingModel(MSM_Unlit);
@@ -1031,7 +1061,10 @@ void URealisticSunMaterialGenerator::BuildCoronaMaterialGraphOld(UMaterial* Mate
 	// Корона: аддитивное свечение, окклюзия фотосферой работает изнутри и снаружи.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -1089,7 +1122,10 @@ void URealisticSunMaterialGenerator::BuildChromosphereMaterialGraphOld(UMaterial
 	// Хромосфера: рваное H-альфа кольцо у лимба + спикулы, аддитивно.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -1141,7 +1177,10 @@ void URealisticSunMaterialGenerator::BuildProminenceMaterialGraphOld(UMaterial* 
 	// Протуберанцы: аддитивные радиальные нити вне диска (оболочка ~1.4 R).
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->BlendMode = BLEND_Additive;
 	Material->SetShadingModel(MSM_Unlit);
@@ -1195,7 +1234,10 @@ void URealisticSunMaterialGenerator::BuildOpticalEffectsMaterialGraphOld(UMateri
 	// Назначение: PostProcessVolume (unbound, спавнит StarVisual) → blendable.
 	if (!Material) return;
 	// Старый граф — под ногами не нужен (ассет переиспользуется).
+	// GetExpressionCollection — editor-only: в Shipping его нет.
+#if WITH_EDITOR
 	Material->GetExpressionCollection().Empty();
+#endif
 
 	Material->MaterialDomain = EMaterialDomain::MD_PostProcess;
 	Material->BlendMode = BLEND_Opaque;
