@@ -1053,6 +1053,8 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		const bool bChromoV = S && S->GetChromosphereMesh() && S->GetChromosphereMesh()->IsVisible();
 		const bool bPromV   = S && S->GetProminenceMesh()   && S->GetProminenceMesh()->IsVisible();
 		const bool bCoronaV = S && S->GetCoronaMesh()       && S->GetCoronaMesh()->IsVisible();
+		const bool bGlowV   = S && S->GetGlowMesh()         && S->GetGlowMesh()->IsVisible();
+		const bool bFlareV  = S && S->GetFlareMesh()        && S->GetFlareMesh()->IsVisible();
 
 		// Геометрия: общий вызов SetShellScales со всеми шестью значениями
 		auto ApplyShells = [this, W]()
@@ -1205,6 +1207,28 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 				if (USunStarVisualComponent* Comp = W.Get())
 				{
 					if (UStaticMeshComponent* M = Comp->GetCoronaMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Glow"), bGlowV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetGlowMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Flare"), bFlareV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetFlareMesh())
 					{
 						M->SetVisibility(b);
 					}
