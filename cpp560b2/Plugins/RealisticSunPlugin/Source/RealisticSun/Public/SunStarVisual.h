@@ -179,92 +179,66 @@ public:
 
 protected:
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* SurfaceMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* ChromosphereMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* ProminenceMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* CoronaMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* GlowMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UStaticMeshComponent* FlareMesh;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* SurfaceMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* ChromosphereMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* ProminenceMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* CoronaMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* OpticalMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* GlowMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* FlareMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* CMEMID;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	UMaterialInstanceDynamic* SolarWindMID;
 
 	// ---- Legacy-звезда (Custom/*.ush):4 сферы + оптика-old, без физики ----
-	UPROPERTY()
 	UStaticMeshComponent* LegacySurfaceMesh;
-	UPROPERTY()
 	UStaticMeshComponent* LegacyChromosphereMesh;
-	UPROPERTY()
 	UStaticMeshComponent* LegacyProminenceMesh;
-	UPROPERTY()
 	UStaticMeshComponent* LegacyCoronaMesh;
-	UPROPERTY()
 	UMaterialInstanceDynamic* LegacySurfaceMID;
-	UPROPERTY()
 	UMaterialInstanceDynamic* LegacyChromosphereMID;
-	UPROPERTY()
 	UMaterialInstanceDynamic* LegacyProminenceMID;
-	UPROPERTY()
 	UMaterialInstanceDynamic* LegacyCoronaMID;
-	UPROPERTY()
 	UMaterialInstanceDynamic* LegacyOpticalMID;
-	UPROPERTY()
 	APostProcessVolume* LegacyPPVolume;
 
 	UPROPERTY(Transient)
 	UPointLightComponent* SunLight;
 
 	UPROPERTY(Transient)
-	UPROPERTY()
 	APostProcessVolume* PPVolume;
 
 private:
