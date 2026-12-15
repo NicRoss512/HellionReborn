@@ -113,22 +113,34 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	LegacyProminenceMesh   = MakeShell(Parent, TEXT("LegacySunProminenceMesh"), UnitScale * Config.LegacyProminenceScale);
 	LegacyCoronaMesh       = MakeShell(Parent, TEXT("LegacySunCoronaMesh"), UnitScale * Config.LegacyCoronaScale);
 
-	// ---- материалы: в редакторе генерируются, в игре загружаются из ассетов ----
+	// ---- материалы: Load-first (ассет генерируется ТОЛЬКО если его нет) ----
+	// В редакторе Generate пересоздаёт/перезаписывает ассет при каждом вызове:
+	// старые MID становятся битыми (Warning "not in global object array",
+	// оптика мигает, слайдеры вылетают в продакшене).
 	const FString& Path = Config.MaterialPackagePath;
-	SurfaceMID      = MakeMID(URealisticSunMaterialGenerator::GenerateSurfaceMaterial(Path));
-	ChromosphereMID = MakeMID(URealisticSunMaterialGenerator::GenerateChromosphereMaterial(Path));
-	ProminenceMID   = MakeMID(URealisticSunMaterialGenerator::GenerateProminenceMaterial(Path));
-	CoronaMID       = MakeMID(URealisticSunMaterialGenerator::GenerateCoronaMaterial(Path));
-	OpticalMID      = MakeMID(URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterial(Path));
-	GlowMID         = MakeMID(URealisticSunMaterialGenerator::GenerateGlowMaterial(Path));
-	FlareMID        = MakeMID(URealisticSunMaterialGenerator::GenerateFlareMaterial(Path));
-	CMEMID          = MakeMID(URealisticSunMaterialGenerator::GenerateCMEMaterial(Path));
-	SolarWindMID    = MakeMID(URealisticSunMaterialGenerator::GenerateSolarWindMaterial(Path));
-	LegacySurfaceMID      = MakeMID(URealisticSunMaterialGenerator::GenerateSurfaceMaterialOld(Path));
-	LegacyChromosphereMID = MakeMID(URealisticSunMaterialGenerator::GenerateChromosphereMaterialOld(Path));
-	LegacyProminenceMID   = MakeMID(URealisticSunMaterialGenerator::GenerateProminenceMaterialOld(Path));
-	LegacyCoronaMID       = MakeMID(URealisticSunMaterialGenerator::GenerateCoronaMaterialOld(Path));
-	LegacyOpticalMID      = MakeMID(URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterialOld(Path));
+	auto LoadMat = [&Path](const TCHAR* Name, UMaterialInterface* (*Gen)(const FString&, bool)) -> UMaterialInterface*
+	{
+		const FString Full = Path + Name + TEXT(".") + Name;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *Full))
+		{
+			return M;
+		}
+		return Gen(Path, true);
+	};
+	SurfaceMID      = MakeMID(LoadMat(TEXT("M_SunSurface"), &URealisticSunMaterialGenerator::GenerateSurfaceMaterial));
+	ChromosphereMID = MakeMID(LoadMat(TEXT("M_SunChromosphere"), &URealisticSunMaterialGenerator::GenerateChromosphereMaterial));
+	ProminenceMID   = MakeMID(LoadMat(TEXT("M_SunProminence"), &URealisticSunMaterialGenerator::GenerateProminenceMaterial));
+	CoronaMID       = MakeMID(LoadMat(TEXT("M_SunCorona"), &URealisticSunMaterialGenerator::GenerateCoronaMaterial));
+	OpticalMID      = MakeMID(LoadMat(TEXT("PP_SolarOpticalEffects"), &URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterial));
+	GlowMID         = MakeMID(LoadMat(TEXT("M_SunGlow"), &URealisticSunMaterialGenerator::GenerateGlowMaterial));
+	FlareMID        = MakeMID(LoadMat(TEXT("M_SunFlare"), &URealisticSunMaterialGenerator::GenerateFlareMaterial));
+	CMEMID          = MakeMID(LoadMat(TEXT("M_SunCME"), &URealisticSunMaterialGenerator::GenerateCMEMaterial));
+	SolarWindMID    = MakeMID(LoadMat(TEXT("M_SunSolarWind"), &URealisticSunMaterialGenerator::GenerateSolarWindMaterial));
+	LegacySurfaceMID      = MakeMID(LoadMat(TEXT("M_SunSurfaceOld"), &URealisticSunMaterialGenerator::GenerateSurfaceMaterialOld));
+	LegacyChromosphereMID = MakeMID(LoadMat(TEXT("M_SunChromosphereOld"), &URealisticSunMaterialGenerator::GenerateChromosphereMaterialOld));
+	LegacyProminenceMID   = MakeMID(LoadMat(TEXT("M_SunProminenceOld"), &URealisticSunMaterialGenerator::GenerateProminenceMaterialOld));
+	LegacyCoronaMID       = MakeMID(LoadMat(TEXT("M_SunCoronaOld"), &URealisticSunMaterialGenerator::GenerateCoronaMaterialOld));
+	LegacyOpticalMID      = MakeMID(LoadMat(TEXT("PP_SolarOpticalEffectsOld"), &URealisticSunMaterialGenerator::GenerateOpticalEffectsMaterialOld));
 
 	if (SurfaceMesh && SurfaceMID)           SurfaceMesh->SetMaterial(0, SurfaceMID);
 	if (ChromosphereMesh && ChromosphereMID) ChromosphereMesh->SetMaterial(0, ChromosphereMID);
