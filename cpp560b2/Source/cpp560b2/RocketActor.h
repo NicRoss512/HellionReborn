@@ -28,11 +28,11 @@ public:
 
     // ТТХ по тяге — Ньютоновские значения
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Rocket|Thrusters")
-    double MainThrustN = 2.0e8;      // W/S по локальному Forward
+    double MainThrustN = 2.0e13;      // W/S по локальному Forward
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Rocket|Thrusters")
-    double LateralThrustN = 5.0e4;   // A/D по локальному Right
+    double LateralThrustN = 5.0e11;   // A/D по локальному Right
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Rocket|Thrusters")
-    double VerticalThrustN = 5.0e4;  // Space/Ctrl по локальному Up
+    double VerticalThrustN = 5.0e11;  // Space/Ctrl по локальному Up
 
     // Вращение: мышь — yaw/pitch; Q/E — roll
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Rocket|Control")
