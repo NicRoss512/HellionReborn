@@ -224,15 +224,25 @@ protected:
 	UMaterialInstanceDynamic* SolarWindMID;
 
 	// ---- Legacy-звезда (Custom/*.ush):4 сферы + оптика-old, без физики ----
+	UPROPERTY(Transient)
 	UStaticMeshComponent* LegacySurfaceMesh;
+	UPROPERTY(Transient)
 	UStaticMeshComponent* LegacyChromosphereMesh;
+	UPROPERTY(Transient)
 	UStaticMeshComponent* LegacyProminenceMesh;
+	UPROPERTY(Transient)
 	UStaticMeshComponent* LegacyCoronaMesh;
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* LegacySurfaceMID;
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* LegacyChromosphereMID;
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* LegacyProminenceMID;
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* LegacyCoronaMID;
+	UPROPERTY(Transient)
 	UMaterialInstanceDynamic* LegacyOpticalMID;
+	UPROPERTY(Transient)
 	APostProcessVolume* LegacyPPVolume;
 
 	UPROPERTY(Transient)
