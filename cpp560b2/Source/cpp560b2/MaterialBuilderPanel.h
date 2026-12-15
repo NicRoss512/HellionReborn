@@ -6,9 +6,9 @@
 //   Содержимое справа: 2 колонки, слайдер на всю ширину колонки + числовой ввод;
 //   Индекс вкладки — член виджета (переживает закрытие/открытие F1).
 //
-// Управление — двухпозиционный переключатель на F1:
-//   F1 — открыть панель: управление переходит указателю;
-//   F1 — закрыть панель: управление возвращается ракете.
+// Управление — двухпозиционный переключатель на P:
+//   P — открыть панель: управление переходит указателю;
+//   P — закрыть панель: управление возвращается ракете.
 //
 // Реализация: чистый Slate внутри RebuildWidget (без бейкенда UMG).
 // Опрос состояния — по тику FTSTicker (работает и когда панель скрыта).
@@ -18,7 +18,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Containers/Ticker.h"
-#include "Input/Events.h"                 // FKeyEvent (SlateCore) — перехват F1
+#include "Input/Events.h"                 // FKeyEvent (SlateCore) — перехват P
 #include "Input/Reply.h"                  // FReply — возврат обработчика клавиш
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
@@ -136,7 +136,7 @@ private:
 	void HandleToggle();
 
 	// Глобальный Slate-перехват непривязанных клавиш: единственный путь
-	// увидеть F1, пока ввод игры заморожен (режим мыши / FInputModeUIOnly).
+	// увидеть P, пока ввод игры заморожен (режим мыши / FInputModeUIOnly).
 	FReply OnUnhandledKeyDown(const FKeyEvent& KeyEvent);
 
 	// Помощники диапазонов
@@ -148,15 +148,15 @@ private:
 	TWeakObjectPtr<USunStarVisualComponent> Star;
 	TWeakObjectPtr<ARocketActor> Rocket;
 
-	// Режим мыши (F1): восстановление прежнего состояния при выходе
+	// Режим мыши (P): восстановление прежнего состояния при выходе
 	bool bSavedCursorVisible = false;
 	bool bWeDisabledRocket = false;
 
-	// Два состояния F1: скрыта ⇄ режим мыши (панель открыта)
+	// Два состояния P: скрыта ⇄ режим мыши (панель открыта)
 	enum class EPanelState : uint8 { Hidden, Mouse };
 	EPanelState PanelState = EPanelState::Hidden;
 	bool bF1WasDown = false;
-	bool bF1SlatePressed = false; // нажатие F1, пойманное Slate-перехватом
+	bool bF1SlatePressed = false; // нажатие P, пойманное Slate-перехватом
 
 	// Масштабы оболочек (члены — переживают пересборку Slate)
 	float SurfaceScale = 1.0f;

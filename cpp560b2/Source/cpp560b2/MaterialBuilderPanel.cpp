@@ -86,7 +86,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::RebuildWidget()
 
 	FindActors();
 
-	// Тик вне slate: работает даже при Collapsed (F1 скрыл панель).
+	// Тик вне slate: работает даже при Collapsed (P скрыл панель).
 	if (!TickerHandle.IsValid())
 	{
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -106,7 +106,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::RebuildWidget()
 
 	RootPanel = BuildContent();
 
-	// Стартовое состояние — панель скрыта (F1 откроет её с режимом мыши).
+	// Стартовое состояние — панель скрыта (P откроет её с режимом мыши).
 	if (PanelState == EPanelState::Hidden)
 	{
 		RootPanel->SetVisibility(EVisibility::Collapsed);
@@ -207,7 +207,7 @@ void UMaterialBuilderPanel::PollChecks()
 	}
 }
 
-// ── Режим мыши (F1): весь ввод — указателю ──────────────────────────────────
+// ── Режим мыши (P): весь ввод — указателю ──────────────────────────────────
 
 void UMaterialBuilderPanel::EnterMouseMode()
 {
@@ -276,7 +276,7 @@ void UMaterialBuilderPanel::HandleToggle()
 	bF1SlatePressed = false;
 	if (PanelState != EPanelState::Mouse && PC)
 	{
-		bDown = bDown || PC->IsInputKeyDown(EKeys::F1);
+		bDown = bDown || PC->IsInputKeyDown(EKeys::P);
 	}
 
 	const bool bPressed = bDown && !bF1WasDown;
@@ -288,7 +288,7 @@ void UMaterialBuilderPanel::HandleToggle()
 
 	switch (PanelState)
 	{
-	case EPanelState::Hidden: // F1 → открыть панель, управление — указателю
+	case EPanelState::Hidden: // P → открыть панель, управление — указателю
 		if (RootPanel.IsValid())
 		{
 			RootPanel->SetVisibility(EVisibility::Visible);
@@ -297,7 +297,7 @@ void UMaterialBuilderPanel::HandleToggle()
 		PanelState = EPanelState::Mouse;
 		break;
 
-	case EPanelState::Mouse:  // F1 → закрыть панель, управление — ракете
+	case EPanelState::Mouse:  // P → закрыть панель, управление — ракете
 		ExitMouseMode();
 		if (RootPanel.IsValid())
 		{
@@ -310,7 +310,7 @@ void UMaterialBuilderPanel::HandleToggle()
 
 FReply UMaterialBuilderPanel::OnUnhandledKeyDown(const FKeyEvent& KeyEvent)
 {
-	if (KeyEvent.GetKey() == EKeys::F1)
+	if (KeyEvent.GetKey() == EKeys::P)
 	{
 		bF1SlatePressed = true;
 		return FReply::Handled();
@@ -1265,7 +1265,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildContent()
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("F1 — закрыть")))
+					.Text(FText::FromString(TEXT("P — закрыть")))
 					.Font(PanelFont(TEXT("Regular"), 10))
 					.ColorAndOpacity(kDimColor)
 				]
