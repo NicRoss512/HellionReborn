@@ -79,12 +79,15 @@ UMaterial* URealisticSunMaterialGenerator::CreateMaterialAsset(const FString& Pa
 	}
 	return nullptr;
 #else
-	// Редактор: если ассет уже существует — убираем его из пакета, чтобы
-	// пересоздать граф с актуальным HLSL из кода (правки подхватятся при Play).
+	// Редактор: если ассет уже существует — ВОЗВРАЩАЕМ ЕГО, не пересоздаём.
+	// Раньше здесь был Rename(old -> transient) + NewObject: каждый реген убивал
+	// все ранее созданные MID (родитель уходил в transient) — SIGSEGV в
+	// SetScalar/VectorParameterValue и Warning "not in global object array".
+	// Граф обновляется Build*MaterialGraph поверх старого (с Empty() коллекции).
 	FString FullObjectPath = FullPackagePath + TEXT(".") + MaterialName;
 	if (UMaterial* Old = LoadObject<UMaterial>(nullptr, *FullObjectPath))
 	{
-		Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+		return Old;
 	}
 
 	UPackage* Package = CreatePackage(*FullPackagePath);

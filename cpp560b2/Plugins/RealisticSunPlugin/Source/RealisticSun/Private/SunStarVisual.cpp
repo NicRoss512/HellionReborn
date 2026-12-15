@@ -68,15 +68,15 @@ UMaterialInstanceDynamic* USunStarVisualComponent::MakeMID(UMaterialInterface* B
 void USunStarVisualComponent::SetCameraParam(const FVector& CamLocation)
 {
 	const FLinearColor CamCol((float)CamLocation.X, (float)CamLocation.Y, (float)CamLocation.Z, 0.0f);
-	if (SurfaceMID)      SurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (ChromosphereMID) ChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (ProminenceMID)   ProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (CoronaMID)       CoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(SurfaceMID))      SurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(ChromosphereMID)) ChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(ProminenceMID))   ProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(CoronaMID))       CoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
 	// Legacy (Hellion Old):4 сферы + оптика-old нуждаются в камере так же
-	if (LegacySurfaceMID)      LegacySurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (LegacyChromosphereMID) LegacyChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (LegacyProminenceMID)   LegacyProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
-	if (LegacyCoronaMID)       LegacyCoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(LegacySurfaceMID))      LegacySurfaceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(LegacyChromosphereMID)) LegacyChromosphereMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(LegacyProminenceMID))   LegacyProminenceMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
+	if (IsValid(LegacyCoronaMID))       LegacyCoronaMID->SetVectorParameterValue(TEXT("CameraPos"), CamCol);
 }
 
 void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarVisualConfig& InConfig)
@@ -159,66 +159,66 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	}
 
 	// ---- параметры материалов (имена обязаны совпадать с графами плагина) ----
-	if (SurfaceMID)
+	if (IsValid(SurfaceMID))
 	{
 		SurfaceMID->SetScalarParameterValue(TEXT("SurfaceTemperature"), Config.SurfaceTemperature);
 		SurfaceMID->SetScalarParameterValue(TEXT("RotationSpeed"), Config.RotationSpeedDegPerSec);
 		SurfaceMID->SetScalarParameterValue(TEXT("GranulationScale"), Config.GranulationScale);
 		SurfaceMID->SetScalarParameterValue(TEXT("GranulationContrast"), Config.GranulationContrast);
 	}
-	if (CoronaMID)
+	if (IsValid(CoronaMID))
 	{
 		CoronaMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		CoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), Config.CoronaIntensity);
 		CoronaMID->SetScalarParameterValue(TEXT("CoronaSize"), Config.CoronaExtent);
 	}
-	if (GlowMID)
+	if (IsValid(GlowMID))
 	{
 		GlowMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 	}
-	if (CMEMID)
+	if (IsValid(CMEMID))
 	{
 		CMEMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 	}
-	if (ChromosphereMID)
+	if (IsValid(ChromosphereMID))
 	{
 		ChromosphereMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		ChromosphereMID->SetScalarParameterValue(TEXT("ChromosphereIntensity"), Config.ChromosphereIntensity);
 	}
-	if (ProminenceMID)
+	if (IsValid(ProminenceMID))
 	{
 		ProminenceMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		ProminenceMID->SetScalarParameterValue(TEXT("ProminenceIntensity"), Config.ProminenceIntensity);
 	}
-	if (OpticalMID)
+	if (IsValid(OpticalMID))
 	{
 		OpticalMID->SetScalarParameterValue(TEXT("GodRayIntensity"), Config.GodRayIntensity);
 	}
-	if (LegacyCoronaMID)
+	if (IsValid(LegacyCoronaMID))
 	{
 		LegacyCoronaMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), Config.CoronaIntensity);
 		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaExtent"), Config.CoronaExtent);
 		LegacyCoronaMID->SetScalarParameterValue(TEXT("CoronaTemperature"), Config.CoronaTemperature);
 	}
-	if (LegacyChromosphereMID)
+	if (IsValid(LegacyChromosphereMID))
 	{
 		LegacyChromosphereMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		LegacyChromosphereMID->SetScalarParameterValue(TEXT("ChromosphereIntensity"), Config.ChromosphereIntensity);
 	}
-	if (LegacyProminenceMID)
+	if (IsValid(LegacyProminenceMID))
 	{
 		LegacyProminenceMID->SetScalarParameterValue(TEXT("SunRadius"), Config.SunRadiusUU);
 		LegacyProminenceMID->SetScalarParameterValue(TEXT("ProminenceIntensity"), Config.ProminenceIntensity);
 	}
-	if (LegacySurfaceMID)
+	if (IsValid(LegacySurfaceMID))
 	{
 		LegacySurfaceMID->SetScalarParameterValue(TEXT("SurfaceTemperature"), Config.SurfaceTemperature);
 		LegacySurfaceMID->SetScalarParameterValue(TEXT("RotationSpeed"), Config.RotationSpeedDegPerSec);
 		LegacySurfaceMID->SetScalarParameterValue(TEXT("GranulationScale"), Config.GranulationScale);
 		LegacySurfaceMID->SetScalarParameterValue(TEXT("GranulationContrast"), Config.GranulationContrast);
 	}
-	if (LegacyOpticalMID)
+	if (IsValid(LegacyOpticalMID))
 	{
 		LegacyOpticalMID->SetScalarParameterValue(TEXT("GodRayIntensity"), Config.GodRayIntensity);
 	}
@@ -307,7 +307,7 @@ void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	}
 
 	// Экранная позиция звезды → пост-процесс (гало/лучи следуют за солнцем).
-	if (OpticalMID)
+	if (IsValid(OpticalMID))
 	{
 		if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
 		{
@@ -327,13 +327,13 @@ void USunStarVisualComponent::TickComponent(float DeltaTime, ELevelTick TickType
 				SunScreen = FLinearColor(-10.0f, -10.0f, 0.0f, 0.0f);
 			}
 			OpticalMID->SetVectorParameterValue(TEXT("SunScreenPos"), SunScreen);
-			if (LegacyOpticalMID)
+			if (IsValid(LegacyOpticalMID))
 			{
 				LegacyOpticalMID->SetVectorParameterValue(TEXT("SunScreenPos"), SunScreen);
 			}
 		}
 	}
-	else if (LegacyOpticalMID)
+	else if (IsValid(LegacyOpticalMID))
 	{
 		// OpticalMID есть всегда после BuildStar — ветка нужна для полноты
 	}
@@ -357,7 +357,7 @@ void USunStarVisualComponent::SetMaterialScalar(FName ParamName, float Value)
 	UMaterialInstanceDynamic* LooseMIDs[4] = { OpticalMID, CMEMID, SolarWindMID, nullptr };
 	for (UMaterialInstanceDynamic* MID : LooseMIDs)
 	{
-		if (MID)
+		if (IsValid(MID))
 		{
 			MID->SetScalarParameterValue(ParamName, Value);
 		}
@@ -378,27 +378,27 @@ void USunStarVisualComponent::SetShellScales(float SurfaceScale, float Chromosph
 	{
 		return;
 	}
-	if (SurfaceMesh)
+	if (IsValid(SurfaceMesh))
 	{
 		SurfaceMesh->SetRelativeScale3D(FVector(SurfaceScale * R / 50.0));
 	}
-	if (ChromosphereMesh)
+	if (IsValid(ChromosphereMesh))
 	{
 		ChromosphereMesh->SetRelativeScale3D(FVector(ChromosphereScale * R / 50.0));
 	}
-	if (ProminenceMesh)
+	if (IsValid(ProminenceMesh))
 	{
 		ProminenceMesh->SetRelativeScale3D(FVector(ProminenceScale * R / 50.0));
 	}
-	if (CoronaMesh)
+	if (IsValid(CoronaMesh))
 	{
 		CoronaMesh->SetRelativeScale3D(FVector(CoronaScale * R / 50.0));
 	}
-	if (GlowMesh)
+	if (IsValid(GlowMesh))
 	{
 		GlowMesh->SetRelativeScale3D(FVector(GlowScale * R / 50.0));
 	}
-	if (FlareMesh)
+	if (IsValid(FlareMesh))
 	{
 		FlareMesh->SetRelativeScale3D(FVector(FlareScale * R / 50.0));
 	}
@@ -462,7 +462,7 @@ void USunStarVisualComponent::SetMaterialLegacyScalar(FName ParamName, float Val
 			}
 		}
 	}
-	if (LegacyOpticalMID)
+	if (IsValid(LegacyOpticalMID))
 	{
 		LegacyOpticalMID->SetScalarParameterValue(ParamName, Value);
 	}
@@ -480,19 +480,19 @@ void USunStarVisualComponent::SetLegacyShellScales(float SurfaceScale, float Chr
 	{
 		return;
 	}
-	if (LegacySurfaceMesh)
+	if (IsValid(LegacySurfaceMesh))
 	{
 		LegacySurfaceMesh->SetRelativeScale3D(FVector(SurfaceScale * R / 50.0));
 	}
-	if (LegacyChromosphereMesh)
+	if (IsValid(LegacyChromosphereMesh))
 	{
 		LegacyChromosphereMesh->SetRelativeScale3D(FVector(ChromosphereScale * R / 50.0));
 	}
-	if (LegacyProminenceMesh)
+	if (IsValid(LegacyProminenceMesh))
 	{
 		LegacyProminenceMesh->SetRelativeScale3D(FVector(ProminenceScale * R / 50.0));
 	}
-	if (LegacyCoronaMesh)
+	if (IsValid(LegacyCoronaMesh))
 	{
 		LegacyCoronaMesh->SetRelativeScale3D(FVector(CoronaScale * R / 50.0));
 	}

@@ -7,7 +7,7 @@
 //         ChromaticAberration (float), FlareColor (float4)
 // Output: float4
 
-float2 texCoord = GetDefaultSceneTextureUV(Parameters, 14);
+float2 texCoord = GetDefaultSceneTextureUV(Parameters, 0) // PostProcessInput0;
 float2 sunPos = SunScreenPosition.xy;
 float2 center = float2(0.5, 0.5);
 
