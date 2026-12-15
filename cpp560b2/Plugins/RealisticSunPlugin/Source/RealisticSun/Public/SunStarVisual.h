@@ -72,10 +72,10 @@ struct REALISTICSUN_API FSunStarVisualConfig
 	float GranulationContrast = 0.35f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
-	float ChromosphereIntensity = 0.8f;
+	float ChromosphereIntensity = 15.0f; // sandbox: I15
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
-	float ProminenceIntensity = 1.0f;
+	float ProminenceIntensity = 20.0f; // sandbox: I20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sun Star|Materials")
 	float CoronaIntensity = 1.0f;
