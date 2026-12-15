@@ -512,7 +512,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildObjectBar()
 			.ContentPadding(FMargin(10, 3))
 			.OnClicked_Lambda([this, Index]()
 			{
-				ActiveObject = Index;
+				OnObjectChanged(Index);
 				return FReply::Handled();
 			})
 		[
@@ -530,15 +530,19 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildObjectBar()
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 		[
-			MakeObjButton(TEXT("Планета A"), 1, false)
+			MakeObjButton(TEXT("Hellion Old"), 1, true)
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 		[
-			MakeObjButton(TEXT("Планета B"), 2, false)
+			MakeObjButton(TEXT("Планета A"), 2, false)
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 		[
-			MakeObjButton(TEXT("Спутник"), 3, false)
+			MakeObjButton(TEXT("Планета B"), 3, false)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			MakeObjButton(TEXT("Спутник"), 4, false)
 		];
 }
 
@@ -549,7 +553,10 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTree()
 	static const TCHAR* TabNames[] = {
 		TEXT("Фотосфера"), TEXT("Корона"), TEXT("Хромосфера"), TEXT("Протуберанцы"),
 		TEXT("Оптика"), TEXT("Glow"), TEXT("Flare"), TEXT("CME"), TEXT("SolarWind"),
-		TEXT("Debug"), TEXT("Система")
+		TEXT("Debug"), TEXT("Система"),
+		// Legacy (Hellion Old)
+		TEXT("Фотосфера Old"), TEXT("Корона Old"), TEXT("Хромосфера Old"),
+		TEXT("Протуберанцы Old"), TEXT("Оптика Old"), TEXT("Система Old")
 	};
 	static_assert(UE_ARRAY_COUNT(TabNames) == static_cast<int32>(ETab::COUNT),
 		"TabNames должен покрывать все вкладки");
@@ -604,6 +611,16 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTree()
 		];
 	}
 
+	// видимость кнопок по текущему объекту (Hellion / Hellion Old)
+	for (int32 i = 0; i < TabButtons.Num(); ++i)
+	{
+		if (TabButtons[i].IsValid())
+		{
+			TabButtons[i]->SetVisibility(
+				IsTabForCurrentObject(static_cast<ETab>(i)) ? EVisibility::Visible : EVisibility::Collapsed);
+		}
+	}
+
 	return SNew(SBox).WidthOverride(190.0f)
 	[
 		SNew(SScrollBox)
@@ -624,6 +641,39 @@ void UMaterialBuilderPanel::RefreshTreeHighlight()
 				static_cast<ETab>(i) == ActiveTab ? kTreeActive : kTreeIdle);
 		}
 	}
+}
+
+bool UMaterialBuilderPanel::IsTabForCurrentObject(ETab Tab) const
+{
+	const int32 i = static_cast<int32>(Tab);
+	if (ActiveObject == 1) // Hellion Old → Legacy-вкладки
+	{
+		return i >= static_cast<int32>(ETab::SurfaceOld) && i < static_cast<int32>(ETab::COUNT);
+	}
+	// Hellion (0) и заглушки планет → новые вкладки
+	return i >= static_cast<int32>(ETab::Surface) && i < static_cast<int32>(ETab::SystemOld);
+}
+
+void UMaterialBuilderPanel::OnObjectChanged(int32 Index)
+{
+	if (Index == ActiveObject)
+	{
+		return;
+	}
+	ActiveObject = Index;
+	// стартовая вкладка нового объекта
+	const ETab StartTab = (Index == 1) ? ETab::SurfaceOld : ETab::Surface;
+	// видимость кнопок дерева
+	for (int32 i = 0; i < TabButtons.Num(); ++i)
+	{
+		if (TabButtons[i].IsValid())
+		{
+			TabButtons[i]->SetVisibility(
+				IsTabForCurrentObject(static_cast<ETab>(i)) ? EVisibility::Visible : EVisibility::Collapsed);
+		}
+	}
+	SetActiveTab(StartTab);
+	RefreshTreeHighlight();
 }
 
 void UMaterialBuilderPanel::SetActiveTab(ETab Tab)
@@ -1229,6 +1279,224 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 				if (USunStarVisualComponent* Comp = W.Get())
 				{
 					if (UStaticMeshComponent* M = Comp->GetFlareMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		break;
+	}
+
+	// ══ Legacy-страницы (Hellion Old) — пишут только в Legacy-MID ══
+
+	case ETab::SurfaceOld:
+	{
+		auto LegacyScalar = [W](const TCHAR* Param)
+		{
+			return [W, Param](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetMaterialLegacyScalar(FName(Param), V);
+				}
+			};
+		};
+		AddL(SectionHeader(TEXT("ФОТОСФЕРА OLD (Custom/Surface.ush)")));
+		AddL(AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
+			(float)C.SurfaceTemperature, EValueFmt::Dec0, TEXT(" K"),
+			LegacyScalar(TEXT("SurfaceTemperature"))));
+		AddL(AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
+			(float)C.GranulationScale, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("GranulationScale"))));
+		AddL(AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
+			(float)C.GranulationContrast, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("GranulationContrast"))));
+		AddL(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
+			(float)C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/s"),
+			LegacyScalar(TEXT("RotationSpeed"))));
+		break;
+	}
+
+	case ETab::CoronaOld:
+	{
+		auto LegacyScalar = [W](const TCHAR* Param)
+		{
+			return [W, Param](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetMaterialLegacyScalar(FName(Param), V);
+				}
+			};
+		};
+		AddL(SectionHeader(TEXT("КОРОНА OLD (Custom/Corona.ush)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 3.0f, false,
+			(float)C.CoronaIntensity, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("CoronaIntensity"))));
+		AddL(AddSliderRow(TEXT("Охват (радиусы)"), 1.0f, 6.0f, false,
+			(float)C.CoronaExtent, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("CoronaExtent"))));
+		AddL(AddSliderRow(TEXT("Температура короны"), 1.0e5f, 1.0e7f, true,
+			(float)C.CoronaTemperature, EValueFmt::Exp3, TEXT(" K"),
+			LegacyScalar(TEXT("CoronaTemperature"))));
+		break;
+	}
+
+	case ETab::ChromosphereOld:
+	{
+		auto LegacyScalar = [W](const TCHAR* Param)
+		{
+			return [W, Param](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetMaterialLegacyScalar(FName(Param), V);
+				}
+			};
+		};
+		AddL(SectionHeader(TEXT("ХРОМОСФЕРА OLD (Custom/Chromosphere.ush)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
+			(float)C.ChromosphereIntensity, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("ChromosphereIntensity"))));
+		break;
+	}
+
+	case ETab::ProminenceOld:
+	{
+		auto LegacyScalar = [W](const TCHAR* Param)
+		{
+			return [W, Param](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetMaterialLegacyScalar(FName(Param), V);
+				}
+			};
+		};
+		AddL(SectionHeader(TEXT("ПРОТУБЕРАНЦЫ OLD (Custom/Prominence.ush)")));
+		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
+			(float)C.ProminenceIntensity, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("ProminenceIntensity"))));
+		break;
+	}
+
+	case ETab::OpticalOld:
+	{
+		auto LegacyScalar = [W](const TCHAR* Param)
+		{
+			return [W, Param](float V)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetMaterialLegacyScalar(FName(Param), V);
+				}
+			};
+		};
+		AddL(SectionHeader(TEXT("ОПТИКА OLD (Custom/Optical.ush)")));
+		AddL(AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
+			(float)C.GodRayIntensity, EValueFmt::Dec2, TEXT(""),
+			LegacyScalar(TEXT("GodRayIntensity"))));
+		break;
+	}
+
+	case ETab::SystemOld:
+	{
+		// Legacy-масштабы оболочек (обычные 1x, отдельное управление)
+		auto ApplyLegacyShells = [this, W]()
+		{
+			if (USunStarVisualComponent* Comp = W.Get())
+			{
+				Comp->SetLegacyShellScales(LegacySurfaceScale, LegacyChromosphereScale,
+					LegacyProminenceScale, LegacyCoronaScale);
+			}
+		};
+		const bool bLPP = C.bEnableLegacyPostProcess;
+		USunStarVisualComponent* S0 = W.Get();
+		const bool bLSurfV = S0 && S0->GetLegacySurfaceMesh()     && S0->GetLegacySurfaceMesh()->IsVisible();
+		const bool bLChromoV = S0 && S0->GetLegacyChromosphereMesh() && S0->GetLegacyChromosphereMesh()->IsVisible();
+		const bool bLPromV  = S0 && S0->GetLegacyProminenceMesh() && S0->GetLegacyProminenceMesh()->IsVisible();
+		const bool bLCoronaV = S0 && S0->GetLegacyCoronaMesh()     && S0->GetLegacyCoronaMesh()->IsVisible();
+
+		AddL(SectionHeader(TEXT("ГЕОМЕТРИЯ OLD (масштабы оболочек)")));
+		AddL(AddSliderRow(TEXT("Фотосфера"), 0.1f, 2.0f, false,
+			LegacySurfaceScale, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyLegacyShells](float V)
+			{
+				LegacySurfaceScale = V;
+				ApplyLegacyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
+			LegacyChromosphereScale, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyLegacyShells](float V)
+			{
+				LegacyChromosphereScale = V;
+				ApplyLegacyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
+			LegacyProminenceScale, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyLegacyShells](float V)
+			{
+				LegacyProminenceScale = V;
+				ApplyLegacyShells();
+			}));
+		AddL(AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
+			LegacyCoronaScale, EValueFmt::Dec2, TEXT("×"),
+			[this, ApplyLegacyShells](float V)
+			{
+				LegacyCoronaScale = V;
+				ApplyLegacyShells();
+			}));
+
+		AddR(SectionHeader(TEXT("ПОСТ-ПРОЦЕСС OLD")));
+		AddR(AddCheckRow(TEXT("Старая оптика (PP-old)"), bLPP,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					Comp->SetLegacyPostProcessEnabled(b);
+				}
+			}));
+
+		AddR(SectionHeader(TEXT("ВИДИМОСТЬ OLD-ОБОЛОЧЕК")));
+		AddR(AddCheckRow(TEXT("Фотосфера Old"), bLSurfV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetLegacySurfaceMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Хромосфера Old"), bLChromoV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetLegacyChromosphereMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Протуберанцы Old"), bLPromV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetLegacyProminenceMesh())
+					{
+						M->SetVisibility(b);
+					}
+				}
+			}));
+		AddR(AddCheckRow(TEXT("Корона Old"), bLCoronaV,
+			[W](bool b)
+			{
+				if (USunStarVisualComponent* Comp = W.Get())
+				{
+					if (UStaticMeshComponent* M = Comp->GetLegacyCoronaMesh())
 					{
 						M->SetVisibility(b);
 					}

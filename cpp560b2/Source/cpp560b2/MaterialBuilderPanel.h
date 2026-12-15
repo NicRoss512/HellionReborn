@@ -70,6 +70,14 @@ private:
 		SolarWind,     // SolarWind (Mat_SolarWind, материал частиц)
 		Debug,         // Debug (Mat_Debug, режимы 0–6 + LOD)
 		System,        // «Система»: свет, геометрия, PP, видимость
+
+		// ── Legacy (объект Hellion Old, Custom/*.ush): старые настройки ──
+		SurfaceOld,       // Фотосфера Old
+		CoronaOld,        // Корона Old
+		ChromosphereOld,  // Хромосфера Old
+		ProminenceOld,    // Протуберанцы Old
+		OpticalOld,       // Оптика Old (старый PP)
+		SystemOld,        // Система Old (Legacy-масштабы, PP-old, видимость)
 		COUNT
 	};
 
@@ -122,6 +130,10 @@ private:
 
 	// Вкладки
 	void SetActiveTab(ETab Tab);
+	/** Вкладка принадлежит текущему объекту (Hellion → новые, Hellion Old → Legacy). */
+	bool IsTabForCurrentObject(ETab Tab) const;
+	/** Смена объекта: перестроить дерево вкладок и открыть стартовую. */
+	void OnObjectChanged(int32 Index);
 	void RefreshTreeHighlight();
 
 	// Поиск акторов (звезда — компонент, ракета — актор)
@@ -165,6 +177,13 @@ private:
 	float ShellCorona = 1.5f;
 	float ShellGlow = 3.0f;
 	float ShellFlare = 1.001f;
+
+	// Legacy-звезда (Hellion Old): обычные масштабы (1x).
+	float LegacySurfaceScale = 1.0f;
+	float LegacyChromosphereScale = 1.05f;
+	float LegacyProminenceScale = 1.4f;
+	float LegacyCoronaScale = 2.6f;
+	bool bLegacyPostProcess = false;
 
 	// Вкладка и объект (переживают F1 — члены, не пересоздаются)
 	ETab ActiveTab = ETab::Surface;
