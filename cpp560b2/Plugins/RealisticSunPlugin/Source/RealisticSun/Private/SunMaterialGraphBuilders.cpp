@@ -144,8 +144,8 @@ static FString BuildSurfaceLayerCode()
 		TEXT("Granulation return"));
 	Code += TEXT("// --- Mat_Granulation ---\n") + Gran + TEXT("\n");
 	Code = ReplaceOrWarn(Code,
-		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 5.0), 3, 2.2, 0.45)"),
-		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 5.0), effectiveOctaves, 2.2, 0.45)"),
+		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 0.25), 3, 2.2, 0.45)"),
+		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 0.25), effectiveOctaves, 2.2, 0.45)"),
 		TEXT("Granulation FBM"));
 
 	// Mat_Sunspots: UV -> suv, return -> float3 spots
@@ -1022,6 +1022,7 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraphOld(UMaterial* Mat
 	UMaterialExpressionScalarParameter* GranScaleParam = AddScalarParameter(Material, TEXT("GranulationScale"), 1.0f, FVector2D(-600, 420), TEXT("Surface Features"));
 	UMaterialExpressionScalarParameter* GranContrastParam = AddScalarParameter(Material, TEXT("GranulationContrast"), 0.35f, FVector2D(-600, 540), TEXT("Surface Features"));
 	UMaterialExpressionScalarParameter* RotationParam = AddScalarParameter(Material, TEXT("RotationSpeed"), 0.0042f, FVector2D(-600, 660), TEXT("Sun Physics"));
+	UMaterialExpressionScalarParameter* GranSpeedParam = AddScalarParameter(Material, TEXT("GranSpeed"), 0.05f, FVector2D(-600, 780), TEXT("Surface Features"));
 
 	FString SurfaceHLSL = LoadOld(TEXT("Surface"));
 
@@ -1030,7 +1031,8 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraphOld(UMaterial* Mat
 		{
 			TEXT("WorldPosition"), TEXT("WorldNormal"), TEXT("SunCenter"),
 			TEXT("CameraPos"), TEXT("Time"), TEXT("Temperature"),
-			TEXT("GranScale"), TEXT("GranContrast"), TEXT("RotationSpeed")
+			TEXT("GranScale"), TEXT("GranContrast"), TEXT("RotationSpeed"),
+			TEXT("GranSpeed")
 		},
 		FVector2D(0, 0),
 		3 // CMOT_Float4 (return float4)
@@ -1048,6 +1050,7 @@ void URealisticSunMaterialGenerator::BuildSurfaceMaterialGraphOld(UMaterial* Mat
 		SurfaceNode->Inputs[6].Input.Expression = GranScaleParam;
 		SurfaceNode->Inputs[7].Input.Expression = GranContrastParam;
 		SurfaceNode->Inputs[8].Input.Expression = RotationParam;
+		SurfaceNode->Inputs[9].Input.Expression = GranSpeedParam;
 	}
 
 #if WITH_EDITOR

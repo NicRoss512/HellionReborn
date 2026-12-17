@@ -18,8 +18,9 @@ float sinA = sin(ang);
 float3 rot = float3(dir.x * cosA - dir.y * sinA, dir.x * sinA + dir.y * cosA, dir.z);
 
 // — грануляция: клетки (Worley F1) — яркие центры, тёмные дорожки. 2 октавы. —
-// Гранулы: медленная прогрессия фазы по времени (живая текстура, без сноса позиции).
-	float3 wq = rot * (22.0 * max(GranScale, 0.05)) + float3(0.0, 0.0, Time * 0.05);
+// Гранулы: прогрессия фазы по времени (живая текстура, без сноса позиции).
+	// GranSpeed — параметр из панели (0 = статика).
+	float3 wq = rot * (22.0 * max(GranScale, 0.05)) + float3(0.0, 0.0, Time * GranSpeed);
 float3 wi = floor(wq);
 float3 wf = frac(wq);
 float wF1 = 8.0;

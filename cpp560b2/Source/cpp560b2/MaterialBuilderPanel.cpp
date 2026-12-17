@@ -1314,6 +1314,9 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
 			(float)C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/s"),
 			LegacyScalar(TEXT("RotationSpeed"))));
+		AddL(AddSliderRow(TEXT("Гранулы: скорость жизни"), 0.0f, 0.5f, false,
+			0.05f, EValueFmt::Dec2, TEXT("/s"),
+			LegacyScalar(TEXT("GranSpeed"))));
 		break;
 	}
 
