@@ -1,103 +1,133 @@
-// Prominence.ush — custom-node HLSL (этап A: правки на диске без перекомпиляции C++)
-// Источник: SunMaterialGraphBuilders.cpp (raw-строки, извлечено 1:1)
+// Prominence.ush — ОБЪЁМНЫЕ протуберанцы: raymarch по оболочке 1.0×–1.4× SunRadius.
+// Схема: uploads/Prominences.txt — камера может входить внутрь, фотосфера (1.0×)
+// перекрывает дальнюю часть луча, jitter против полос, near-fade у камеры.
+// Входы: Time, WorldPosition, SunCenter, CameraPos, SunRadius, ProminenceIntensity
+// Процедурный 3D-шум (2 октавы), 16 шагов. Правки на диске → перечитка при Generate*Old.
 
+float3 ro = CameraPos;
+float3 rdW = WorldPosition - CameraPos;
+float3 rd = rdW / max(length(rdW), 1e-5);
 
-// Протуберанцы: кластеры очагов с радиальными нитями, видны только вне диска.
-float3 rel = WorldPosition - SunCenter;
-float r = length(rel);
-float3 rd = rel / max(r, 1e-5);
-float3 toCam = CameraPos - WorldPosition;
-float camDist = length(toCam);
-float3 ViewDir = toCam / max(camDist, 1e-5);
-float mu = dot(rd, ViewDir);
-float rn = r / max(SunRadius, 1.0);
-float projR = rn * sqrt(max(0.0, 1.0 - mu * mu));
+float R = max(SunRadius, 1.0);
+float Rout = 1.4 * R; // внешняя граница объёма (дефолт-масштаб меша 1.4)
+float Rin = R;        // фотосфера — внутренняя граница
 
-float3 RayDir = -ViewDir;
-float tHit = dot(SunCenter - CameraPos, RayDir);
-float3 rayClosest = CameraPos + RayDir * tHit;
-float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
-
-float outside = smoothstep(0.98, 1.12, projR);       // против тёмного неба (мягко)
-float height = 1.0 - smoothstep(1.42, 1.85, rn);     // затухание к верхушке
-float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
-
-// очаги: крупный шум по направлению (кластеры у активных долгот)
-float3 cq = rd * 5.0 + float3(Time * 0.02, -Time * 0.015, Time * 0.01);
-float csum = 0.0;
-float camp = 0.55;
-float ctot = 0.0;
-float3 cqr = cq;
-for (int co = 0; co < 3; co++)
+float3 oc = ro - SunCenter;
+float b = dot(oc, rd);
+float cOut = dot(oc, oc) - Rout * Rout;
+float hOut = b * b - cOut;
+if (hOut < 0.0)
 {
-	float3 cic = floor(cqr);
-	float3 cfc = frac(cqr);
-	cfc = cfc * cfc * (3.0 - 2.0 * cfc);
-	float3 csd = float3(53.1, 29.7, 11.9);
-	float ca000 = frac(sin(dot(cic + float3(0.0, 0.0, 0.0), csd)) * 43758.5453);
-	float ca100 = frac(sin(dot(cic + float3(1.0, 0.0, 0.0), csd)) * 43758.5453);
-	float ca010 = frac(sin(dot(cic + float3(0.0, 1.0, 0.0), csd)) * 43758.5453);
-	float ca110 = frac(sin(dot(cic + float3(1.0, 1.0, 0.0), csd)) * 43758.5453);
-	float ca001 = frac(sin(dot(cic + float3(0.0, 0.0, 1.0), csd)) * 43758.5453);
-	float ca101 = frac(sin(dot(cic + float3(1.0, 0.0, 1.0), csd)) * 43758.5453);
-	float ca011 = frac(sin(dot(cic + float3(0.0, 1.0, 1.0), csd)) * 43758.5453);
-	float ca111 = frac(sin(dot(cic + float3(1.0, 1.0, 1.0), csd)) * 43758.5453);
-	float cax00 = lerp(ca000, ca100, cfc.x);
-	float cax10 = lerp(ca010, ca110, cfc.x);
-	float cax01 = lerp(ca001, ca101, cfc.x);
-	float cax11 = lerp(ca011, ca111, cfc.x);
-	float caxy0 = lerp(cax00, cax10, cfc.y);
-	float caxy1 = lerp(cax01, cax11, cfc.y);
-	csum += camp * lerp(caxy0, caxy1, cfc.z);
-	ctot += camp;
-	camp *= 0.5;
-	cqr = cqr * 2.03 + float3(17.3, 9.1, 3.7);
+	return float4(0.0, 0.0, 0.0, 1.0);
 }
-float clump = csum / max(ctot, 1e-4);
+float sqOut = sqrt(hOut);
+float tOuterNear = -b - sqOut;
+float tOuterFar = -b + sqOut;
 
-// радиальные нити: шум по направлению ⊥ взгляду — постоянен вдоль луча
-float3 pr = rd - ViewDir * mu;
-float3 prN = normalize(pr + float3(1e-5, 1e-5, 1e-5));
-float3 yq = prN * 15.0 + float3(0.0, 0.0, Time * 0.05);
-float ysum = 0.0;
-float yamp = 0.6;
-float ytot = 0.0;
-float3 yqr = yq;
-for (int yo = 0; yo < 2; yo++)
+float tStart = max(tOuterNear, 0.0); // камера внутри оболочки — старт от неё самой
+float tEnd = tOuterFar;
+
+float cIn = dot(oc, oc) - Rin * Rin;
+float hIn = b * b - cIn;
+if (hIn >= 0.0)
 {
-	float3 yic = floor(yqr);
-	float3 yfc = frac(yqr);
-	yfc = yfc * yfc * (3.0 - 2.0 * yfc);
-	float3 ysd = float3(71.3, 13.7, 57.1);
-	float ya000 = frac(sin(dot(yic + float3(0.0, 0.0, 0.0), ysd)) * 43758.5453);
-	float ya100 = frac(sin(dot(yic + float3(1.0, 0.0, 0.0), ysd)) * 43758.5453);
-	float ya010 = frac(sin(dot(yic + float3(0.0, 1.0, 0.0), ysd)) * 43758.5453);
-	float ya110 = frac(sin(dot(yic + float3(1.0, 1.0, 0.0), ysd)) * 43758.5453);
-	float ya001 = frac(sin(dot(yic + float3(0.0, 0.0, 1.0), ysd)) * 43758.5453);
-	float ya101 = frac(sin(dot(yic + float3(1.0, 0.0, 1.0), ysd)) * 43758.5453);
-	float ya011 = frac(sin(dot(yic + float3(0.0, 1.0, 1.0), ysd)) * 43758.5453);
-	float ya111 = frac(sin(dot(yic + float3(1.0, 1.0, 1.0), ysd)) * 43758.5453);
-	float yax00 = lerp(ya000, ya100, yfc.x);
-	float yax10 = lerp(ya010, ya110, yfc.x);
-	float yax01 = lerp(ya001, ya101, yfc.x);
-	float yax11 = lerp(ya011, ya111, yfc.x);
-	float yaxy0 = lerp(yax00, yax10, yfc.y);
-	float yaxy1 = lerp(yax01, yax11, yfc.y);
-	ysum += yamp * lerp(yaxy0, yaxy1, yfc.z);
-	ytot += yamp;
-	yamp *= 0.5;
-	yqr = yqr * 2.07 + float3(11.7, 5.3, 7.1);
+	float tInNear = -b - sqrt(hIn);
+	if (cIn >= 0.0)
+	{
+		// камера снаружи фотосферы: останавливаемся на её ближней поверхности
+		if (tInNear > tStart)
+		{
+			tEnd = min(tEnd, tInNear);
+		}
+	}
+	else
+	{
+		// камера внутри фотосферы — протуберанцев нет, выходим
+		tEnd = tStart;
+	}
 }
-float strand = ysum / max(ytot, 1e-4);
+if (tEnd <= tStart)
+{
+	return float4(0.0, 0.0, 0.0, 1.0);
+}
 
-float shape = smoothstep(0.10, 0.50, clump) * (0.30 + 1.1 * strand); // нити: низкий порог
-// Подложка-кольцо: весь меш светится (гарантия видимости), нити shape сверху.
-// Вне диска не режем — протуберанцы должны быть видны по краю.
-float ring = 1.0 - smoothstep(1.40, 1.60, rn); // 1 в пределах меша (rn<1.4)
-float bri = (shape + ring * 0.30) * height * nearFade * Intensity;
-bri *= 1.0 - occluded * 0.7; // не в ноль: окклюзия при близкой камере бывает ложной
+const int STEPS = 16;
+float stepLen = (tEnd - tStart) / 16.0;
 
-// H-альфа: красные нити, яркие сердцевины — розово-оранжевые
-float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.4));
-col *= 1.3; // HDR под bloom
-return float4(col * bri, 1.0);
+// jitter по пиксельной позиции — анти-полосы на границах шагов
+float jit = frac(sin(dot(WorldPosition, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+float t = tStart + stepLen * jit;
+
+float3 acc = float3(0.0, 0.0, 0.0);
+float T = 1.0; // прозрачность луча (самозатухание)
+
+for (int i = 0; i < STEPS; i++)
+{
+	float3 p = ro + rd * t;
+	float3 rel = p - SunCenter;
+	float rlen = length(rel);
+	float rn = rlen / R;
+	float3 rdir = rel / max(rlen, 1e-5);
+
+	// оболочка: плотность от основания (rn=1.0), затухание к верхушке (1.4)
+	float hgt = saturate((rn - 1.0) / 0.4);
+	float shell = smoothstep(0.0, 0.10, hgt) * (1.0 - smoothstep(0.5, 1.0, hgt));
+
+	if (shell > 0.001)
+	{
+		// процедурный 3D-шум: координаты растянуты по радиусу —
+		// структуры тянутся вверх от поверхности (петли/хвосты)
+		float3 q = rel / (0.10 * R);
+		float radial = dot(q, rdir);
+		q -= rdir * radial * 0.55;
+		q += float3(Time * 0.03, -Time * 0.02, Time * 0.015);
+
+		float3 qr = q;
+		float nsum = 0.0;
+		float namp = 0.6;
+		float ntot = 0.0;
+		for (int o = 0; o < 2; o++)
+		{
+			float3 nic = floor(qr);
+			float3 nfc = frac(qr);
+			nfc = nfc * nfc * (3.0 - 2.0 * nfc);
+			float3 nsd = float3(41.7, 23.3, 67.9);
+			float na000 = frac(sin(dot(nic + float3(0.0, 0.0, 0.0), nsd)) * 43758.5453);
+			float na100 = frac(sin(dot(nic + float3(1.0, 0.0, 0.0), nsd)) * 43758.5453);
+			float na010 = frac(sin(dot(nic + float3(0.0, 1.0, 0.0), nsd)) * 43758.5453);
+			float na110 = frac(sin(dot(nic + float3(1.0, 1.0, 0.0), nsd)) * 43758.5453);
+			float na001 = frac(sin(dot(nic + float3(0.0, 0.0, 1.0), nsd)) * 43758.5453);
+			float na101 = frac(sin(dot(nic + float3(1.0, 0.0, 1.0), nsd)) * 43758.5453);
+			float na011 = frac(sin(dot(nic + float3(0.0, 1.0, 1.0), nsd)) * 43758.5453);
+			float na111 = frac(sin(dot(nic + float3(1.0, 1.0, 1.0), nsd)) * 43758.5453);
+			float nax00 = lerp(na000, na100, nfc.x);
+			float nax10 = lerp(na010, na110, nfc.x);
+			float nax01 = lerp(na001, na101, nfc.x);
+			float nax11 = lerp(na011, na111, nfc.x);
+			float naxy0 = lerp(nax00, nax10, nfc.y);
+			float naxy1 = lerp(nax01, nax11, nfc.y);
+			nsum += namp * lerp(naxy0, naxy1, nfc.z);
+			ntot += namp;
+			namp *= 0.5;
+			qr = qr * 2.13 + float3(7.3, 3.1, 9.7);
+		}
+		float n = nsum / max(ntot, 1e-4);
+
+		// очаги + слабая подложка: масса видна всегда, яркость крутится шейдером
+		float dens = shell * (0.18 + 0.82 * smoothstep(0.38, 0.72, n));
+
+		// near-fade: первые сантиметры у камеры гасим (камера внутри — без полос)
+		float nf = saturate(t / max(0.02 * R, 1.0));
+
+		// оптическая плотность шага (безразмерная: stepLen/R)
+		float od = dens * (stepLen / R) * 2.5 * nf;
+
+		// H-alpha: тёмно-красное тело → оранжевые горячие ядра
+		float3 col = lerp(float3(1.0, 0.12, 0.06), float3(1.0, 0.5, 0.30), saturate(dens * 1.6));
+		acc += col * od * T;
+		T *= exp(-od);
+	}
+	t += stepLen;
+}
+
+return float4(acc * ProminenceIntensity, 1.0);
