@@ -1,7 +1,7 @@
 // Prominence.ush — ОБЪЁМНЫЕ протуберанцы: raymarch по оболочке 1.0×–1.4× SunRadius.
 // Схема: uploads/Prominences.txt — камера может входить внутрь, фотосфера (1.0×)
 // перекрывает дальнюю часть луча, jitter против полос, near-fade у камеры.
-// Входы: Time, WorldPosition, SunCenter, CameraPos, SunRadius, ProminenceIntensity
+// Входы: Time, WorldPosition, SunCenter, CameraPos, SunRadius, Intensity
 // Процедурный 3D-шум (2 октавы), 16 шагов. Правки на диске → перечитка при Generate*Old.
 
 float3 ro = CameraPos;
@@ -130,4 +130,4 @@ for (int i = 0; i < STEPS; i++)
 	t += stepLen;
 }
 
-return float4(acc * ProminenceIntensity, 1.0);
+return float4(acc * Intensity, 1.0);
