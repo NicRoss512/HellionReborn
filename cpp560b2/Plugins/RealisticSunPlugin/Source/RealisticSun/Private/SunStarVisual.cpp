@@ -162,6 +162,16 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 		LegacyProminenceMID ? TEXT("OK") : TEXT("NULL"),
 		LegacyOpticalMID ? TEXT("OK") : TEXT("NULL"));
 
+	// Числа из Legacy-протуберанцев: что реально лежит в MID.
+	if (IsValid(LegacyProminenceMID))
+	{
+		float V1 = -1.0f, V2 = -1.0f;
+		LegacyProminenceMID->GetScalarParameterValue(TEXT("SunRadius"), V1);
+		LegacyProminenceMID->GetScalarParameterValue(TEXT("ProminenceIntensity"), V2);
+		UE_LOG(LogTemp, Log, TEXT("Legacy prominence MID: SunRadius=%.3e ProminenceIntensity=%.2f (Config R=%.3e I=%.2f)"),
+			V1, V2, Config.SunRadiusUU, Config.ProminenceIntensity);
+	}
+
 	if (!SurfaceMID)
 	{
 		UE_LOG(LogTemp, Error, TEXT("SunStarVisual: surface material unavailable (path=%s) — star will use default material"), *Path);
