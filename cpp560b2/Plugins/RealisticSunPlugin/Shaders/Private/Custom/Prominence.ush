@@ -90,16 +90,14 @@ for (int yo = 0; yo < 2; yo++)
 }
 float strand = ysum / max(ytot, 1e-4);
 
-float shape = smoothstep(0.32, 0.55, clump) * (0.30 + 1.1 * strand); // порог ниже среднего clump(~0.5)
-float bri = shape * outside * height * nearFade * Intensity;
+float shape = smoothstep(0.10, 0.50, clump) * (0.30 + 1.1 * strand); // нити: низкий порог
+// Подложка-кольцо: весь меш светится (гарантия видимости), нити shape сверху.
+// Вне диска не режем — протуберанцы должны быть видны по краю.
+float ring = 1.0 - smoothstep(1.40, 1.60, rn); // 1 в пределах меша (rn<1.4)
+float bri = (shape + ring * 0.30) * height * nearFade * Intensity;
 bri *= 1.0 - occluded * 0.7; // не в ноль: окклюзия при близкой камере бывает ложной
 
 // H-альфа: красные нити, яркие сердцевины — розово-оранжевые
 float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.4));
 col *= 1.3; // HDR под bloom
-float3 result = col * bri;
-// DEBUG: зелёный = Intensity (должен быть ~0.4 при I=20),
-//        синий = nearFade (дальность камеры).
-result.g += Intensity * 0.02;
-result.b += nearFade * 0.1;
-return float4(result, 1.0);
+return float4(col * bri, 1.0);
