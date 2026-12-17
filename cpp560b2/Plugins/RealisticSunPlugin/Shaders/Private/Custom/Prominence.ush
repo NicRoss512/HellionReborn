@@ -18,7 +18,7 @@ float tHit = dot(SunCenter - CameraPos, RayDir);
 float3 rayClosest = CameraPos + RayDir * tHit;
 float occluded = (tHit > 0.0 && tHit < camDist && length(rayClosest - SunCenter) < SunRadius) ? 1.0 : 0.0;
 
-float outside = smoothstep(1.0, 1.08, projR);        // против тёмного неба
+float outside = smoothstep(0.98, 1.12, projR);       // против тёмного неба (мягко)
 float height = 1.0 - smoothstep(1.42, 1.85, rn);     // затухание к верхушке
 float nearFade = saturate(camDist / max(0.01 * SunRadius, 1.0));
 
@@ -90,9 +90,9 @@ for (int yo = 0; yo < 2; yo++)
 }
 float strand = ysum / max(ytot, 1e-4);
 
-float shape = smoothstep(0.56, 0.74, clump) * (0.30 + 1.1 * strand);
+float shape = smoothstep(0.48, 0.68, clump) * (0.30 + 1.1 * strand);
 float bri = shape * outside * height * nearFade * Intensity;
-bri *= 1.0 - occluded;
+bri *= 1.0 - occluded * 0.7; // не в ноль: окклюзия при близкой камере бывает ложной
 
 // H-альфа: красные нити, яркие сердцевины — розово-оранжевые
 float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.4));

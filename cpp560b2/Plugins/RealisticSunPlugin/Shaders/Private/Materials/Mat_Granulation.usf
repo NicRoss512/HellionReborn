@@ -18,7 +18,7 @@ float3 spherePos = float3(
 
 // Грануляция (Voronoi конвекция)
 float3 p = spherePos * Scale;
-p.z += Time * Speed * 10.0;
+p.z += Time * Speed * 0.3; // фаза: медленное «кипение», без сноса
 
 VoronoiResult vr = Voronoi3D(p, 0.95);
 
@@ -28,12 +28,12 @@ float edgePattern = 1.0 - smoothstep(0.0, 0.08, vr.edge);
 
 // Супергрануляция (крупные ячейки)
 float3 sp = spherePos * (Scale * 0.15);
-sp.z += Time * Speed * 2.0;
+sp.z += Time * Speed * 0.15; // та же фаза, деталь медленнее
 VoronoiResult svr = Voronoi3D(sp, 0.8);
 float superGranulation = 1.0 - smoothstep(0.0, 0.4, svr.dist1);
 
 // Модуляция FBM для мелких деталей
-float detail = FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 5.0), 3, 2.2, 0.45);
+float detail = FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 0.25), 3, 2.2, 0.45);
 
 float result = lerp(cellPattern, cellPattern + edgePattern * 0.3, Contrast);
 result += detail * 0.05;

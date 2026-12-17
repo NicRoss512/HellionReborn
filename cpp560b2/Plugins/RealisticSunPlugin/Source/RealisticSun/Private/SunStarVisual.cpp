@@ -153,6 +153,15 @@ void USunStarVisualComponent::BuildStar(USceneComponent* Parent, const FSunStarV
 	if (LegacyProminenceMesh && LegacyProminenceMID)   LegacyProminenceMesh->SetMaterial(0, LegacyProminenceMID);
 	if (LegacyCoronaMesh && LegacyCoronaMID)           LegacyCoronaMesh->SetMaterial(0, LegacyCoronaMID);
 
+	UE_LOG(LogTemp, Log, TEXT("Legacy star: surfaceMesh=%s chromoMesh=%s promMesh=%s coronaMesh=%s | surfaceMID=%s promMID=%s opticalMID=%s"),
+		LegacySurfaceMesh ? TEXT("OK") : TEXT("NULL"),
+		LegacyChromosphereMesh ? TEXT("OK") : TEXT("NULL"),
+		LegacyProminenceMesh ? TEXT("OK") : TEXT("NULL"),
+		LegacyCoronaMesh ? TEXT("OK") : TEXT("NULL"),
+		LegacySurfaceMID ? TEXT("OK") : TEXT("NULL"),
+		LegacyProminenceMID ? TEXT("OK") : TEXT("NULL"),
+		LegacyOpticalMID ? TEXT("OK") : TEXT("NULL"));
+
 	if (!SurfaceMID)
 	{
 		UE_LOG(LogTemp, Error, TEXT("SunStarVisual: surface material unavailable (path=%s) — star will use default material"), *Path);

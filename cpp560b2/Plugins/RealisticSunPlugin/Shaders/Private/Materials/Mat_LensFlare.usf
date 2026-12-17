@@ -7,7 +7,7 @@
 //         ChromaticAberration (float), FlareColor (float4)
 // Output: float4
 
-float2 texCoord = GetDefaultSceneTextureUV(Parameters, 0) // PostProcessInput0;
+float2 texCoord = GetDefaultSceneTextureUV(Parameters, 0); // PostProcessInput0
 float2 sunPos = SunScreenPosition.xy;
 float2 center = float2(0.5, 0.5);
 
@@ -57,10 +57,10 @@ float3 flareTotal = chromaticFlare + halo * float3(0.8, 0.7, 1.0) + starburst * 
 flareTotal *= FlareIntensity * FlareColor.rgb;
 
 // Исходная сцена
-float3 sceneColor = SceneTextureLookup(texCoord, 14, false).rgb;
+float3 sceneColor = SceneTextureLookup(texCoord, 0, false).rgb;
 
 // Интенсивность зависит от яркости Солнца в кадре
-float sunBrightness = dot(SceneTextureLookup(sunPos, 14, false).rgb, float3(0.299, 0.587, 0.114));
+float sunBrightness = dot(SceneTextureLookup(sunPos, 0, false).rgb, float3(0.299, 0.587, 0.114));
 float activation = smoothstep(2.0, 10.0, sunBrightness);
 
 return float4(sceneColor + flareTotal * activation, 1.0);
