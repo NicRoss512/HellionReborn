@@ -90,15 +90,11 @@ for (int yo = 0; yo < 2; yo++)
 }
 float strand = ysum / max(ytot, 1e-4);
 
-float shape = smoothstep(0.48, 0.68, clump) * (0.30 + 1.1 * strand);
+float shape = smoothstep(0.32, 0.55, clump) * (0.30 + 1.1 * strand); // порог ниже среднего clump(~0.5)
 float bri = shape * outside * height * nearFade * Intensity;
 bri *= 1.0 - occluded * 0.7; // не в ноль: окклюзия при близкой камере бывает ложной
 
 // H-альфа: красные нити, яркие сердцевины — розово-оранжевые
 float3 col = lerp(float3(1.0, 0.13, 0.08), float3(1.0, 0.55, 0.35), saturate(shape * 1.4));
 col *= 1.3; // HDR под bloom
-// DEBUG-КАНАЛЫ: red = saturate(rn*0.5), green = outside, blue = shape*height.
-// Сплошной красный -> rn не тот (SunRadius); зелёное кольцо по краю -> ok;
-// синие пятна -> shape ok; чёрное -> входы обнуляют всё.
-return float4(saturate(rn * 0.5), outside, shape * height, 1.0);
-// return float4(col * bri, 1.0);
+return float4(col * bri, 1.0);
