@@ -85,7 +85,7 @@ float gN1100 = frac(sin(dot(gN1i + float3(0.0, 0.0, 1.0), gN1sd)) * 43758.5453);
 float gN1101 = frac(sin(dot(gN1i + float3(1.0, 0.0, 1.0), gN1sd)) * 43758.5453);
 float gN1110 = frac(sin(dot(gN1i + float3(0.0, 1.0, 1.0), gN1sd)) * 43758.5453);
 float gN1111 = frac(sin(dot(gN1i + float3(1.0, 1.0, 1.0), gN1sd)) * 43758.5453);
-float gN1N = lerp(lerp(gN1000, gN1100, gN1f.x), lerp(gN1010, gN1110, gN1f.x), gN1f.y),
+float gN1 = lerp(lerp(lerp(gN1000, gN1100, gN1f.x), lerp(gN1010, gN1110, gN1f.x), gN1f.y),
 	lerp(lerp(gN1001, gN1101, gN1f.x), lerp(gN1011, gN1111, gN1f.x), gN1f.y), gN1f.z);
 float3 gN2p = gQ * 9.0 - gLife * 1.9;
 float3 gN2i = floor(gN2p);
@@ -100,7 +100,7 @@ float gN2100 = frac(sin(dot(gN2i + float3(0.0, 0.0, 1.0), gN2sd)) * 43758.5453);
 float gN2101 = frac(sin(dot(gN2i + float3(1.0, 0.0, 1.0), gN2sd)) * 43758.5453);
 float gN2110 = frac(sin(dot(gN2i + float3(0.0, 1.0, 1.0), gN2sd)) * 43758.5453);
 float gN2111 = frac(sin(dot(gN2i + float3(1.0, 1.0, 1.0), gN2sd)) * 43758.5453);
-float gN2N = lerp(lerp(gN2000, gN2100, gN2f.x), lerp(gN2010, gN2110, gN2f.x), gN2f.y),
+float gN2 = lerp(lerp(lerp(gN2000, gN2100, gN2f.x), lerp(gN2010, gN2110, gN2f.x), gN2f.y),
 	lerp(lerp(gN2001, gN2101, gN2f.x), lerp(gN2011, gN2111, gN2f.x), gN2f.y), gN2f.z);
 float3 gN3p = gQ * 24.0 + gLife * 3.1;
 float3 gN3i = floor(gN3p);
@@ -115,7 +115,7 @@ float gN3100 = frac(sin(dot(gN3i + float3(0.0, 0.0, 1.0), gN3sd)) * 43758.5453);
 float gN3101 = frac(sin(dot(gN3i + float3(1.0, 0.0, 1.0), gN3sd)) * 43758.5453);
 float gN3110 = frac(sin(dot(gN3i + float3(0.0, 1.0, 1.0), gN3sd)) * 43758.5453);
 float gN3111 = frac(sin(dot(gN3i + float3(1.0, 1.0, 1.0), gN3sd)) * 43758.5453);
-float gN3N = lerp(lerp(gN3000, gN3100, gN3f.x), lerp(gN3010, gN3110, gN3f.x), gN3f.y),
+float gN3 = lerp(lerp(lerp(gN3000, gN3100, gN3f.x), lerp(gN3010, gN3110, gN3f.x), gN3f.y),
 	lerp(lerp(gN3001, gN3101, gN3f.x), lerp(gN3011, gN3111, gN3f.x), gN3f.y), gN3f.z);
 float gTex = (gN1 - 0.5) * 0.45 + (gN2 - 0.5) * 0.28 + (gN3 - 0.5) * 0.16;
 
