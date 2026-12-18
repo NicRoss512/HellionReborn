@@ -23,6 +23,13 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "InputCoreTypes.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonReader.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 // ── Мелкие помощники Slate ───────────────────────────────────────────────────
 
@@ -383,6 +390,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::AddSliderRow(const FString& Label, fl
 	R.Unit = InUnit;
 	R.Apply = MoveTemp(InApply);
 	R.Param = Param ? FName(Param) : NAME_None;
+	R.RowTab = BuildingTab;
 	R.LastT = ValueToT(R, Initial);
 	R.Value = MakeShared<float>(Initial);
 
@@ -477,6 +485,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::AddCheckRow(const FString& Label, boo
 {
 	FCheckRow R;
 	R.bLast = bInitial;
+	R.Label = Label;
 	R.Apply = MoveTemp(InApply);
 
 	R.Box = SNew(SCheckBox)
@@ -543,6 +552,38 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildObjectBar()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 		[
 			MakeObjButton(TEXT("Спутник"), 4, false)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(14, 0, 6, 0)
+		[
+			SNew(SButton)
+			.ContentPadding(FMargin(10, 3))
+			.OnClicked_Lambda([this]()
+			{
+				SaveState();
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("Сохранить")))
+				.Font(PanelFont(TEXT("Regular"), 11))
+				.ColorAndOpacity(kAccent)
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+		[
+			SNew(SButton)
+			.ContentPadding(FMargin(10, 3))
+			.OnClicked_Lambda([this]()
+			{
+				LoadState();
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("Загрузить")))
+				.Font(PanelFont(TEXT("Regular"), 11))
+				.ColorAndOpacity(kAccent)
+			]
 		];
 }
 
@@ -752,7 +793,7 @@ void UMaterialBuilderPanel::ApplySunPreset(int32 Index)
 		// шаг 2: синхронизация слайдера (если параметр отображается в панели)
 		for (FSliderRow& Row : Sliders)
 		{
-			if (Row.Param == P && Row.Value.IsValid())
+			if (Row.Param == P && static_cast<int32>(Row.RowTab) < static_cast<int32>(ETab::SurfaceOld) && Row.Value.IsValid())
 			{
 				*Row.Value = E.Value;
 				Row.LastT = ValueToT(Row, E.Value);
@@ -772,10 +813,158 @@ void UMaterialBuilderPanel::ApplySunPreset(int32 Index)
 	UE_LOG(LogTemp, Log, TEXT("[MaterialBuilder] Preset applied: %s"), PresetNames[Index]);
 }
 
+// ── Save/Load состояния (JSON, фиксированный файл) ───────────────────────────
+
+FString UMaterialBuilderPanel::GetStatePath() const
+{
+	return FPaths::ProjectDir() / TEXT("SunState.json");
+}
+
+FString UMaterialBuilderPanel::StateKey(const FSliderRow& R)
+{
+	const FString P = R.Param.ToString();
+	// legacy-строки (Hellion Old) — свой неймспейс: имена MID совпадают с новыми
+	return static_cast<int32>(R.RowTab) >= static_cast<int32>(ETab::SurfaceOld)
+		? FString(TEXT("Old.")) + P : P;
+}
+
+void UMaterialBuilderPanel::SaveState()
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetNumberField(TEXT("v"), 1);
+
+	TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+	int32 NumParams = 0;
+	for (const FSliderRow& R : Sliders)
+	{
+		if (R.Param.IsNone() || !R.Value.IsValid())
+		{
+			continue;
+		}
+		Params->SetNumberField(StateKey(R), (double)*R.Value);
+		++NumParams;
+	}
+	Root->SetObjectField(TEXT("params"), Params);
+
+	TSharedRef<FJsonObject> CheckObj = MakeShared<FJsonObject>();
+	int32 NumChecks = 0;
+	for (const FCheckRow& C : Checks)
+	{
+		if (!C.Label.IsEmpty())
+		{
+			CheckObj->SetBoolField(C.Label, C.bLast);
+			++NumChecks;
+		}
+	}
+	Root->SetObjectField(TEXT("checks"), CheckObj);
+
+	FString Out;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	FJsonSerializer::Serialize(Root, Writer);
+
+	const FString Path = GetStatePath();
+	if (FFileHelper::SaveStringToFile(Out, *Path))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[MaterialBuilder] Saved %d params, %d checks -> %s"),
+			NumParams, NumChecks, *Path);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MaterialBuilder] Save failed: %s"), *Path);
+	}
+}
+
+void UMaterialBuilderPanel::LoadState()
+{
+	const FString Path = GetStatePath();
+	FString In;
+	if (!FFileHelper::LoadFileToString(In, *Path))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MaterialBuilder] Load: file not found: %s"), *Path);
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(In);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[MaterialBuilder] Load: JSON parse failed: %s"), *Path);
+		return;
+	}
+
+	int32 NumParams = 0;
+	if (Root->HasTypedField<EJson::Object>(TEXT("params")))
+	{
+		const TSharedPtr<FJsonObject> Params = Root->GetObjectField(TEXT("params"));
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : Params->Values)
+		{
+			double V = 0.0;
+			if (!KV.Value.IsValid() || !KV.Value->TryGetNumber(V))
+			{
+				continue;
+			}
+			for (FSliderRow& R : Sliders)
+			{
+				if (R.Param.IsNone() || !R.Value.IsValid() || StateKey(R) != KV.Key)
+				{
+					continue;
+				}
+				*R.Value = (float)V;
+				R.LastT = ValueToT(R, (float)V);
+				if (R.Slider.IsValid())
+				{
+					R.Slider->SetValue(R.LastT);
+				}
+				if (R.ValueLabel.IsValid())
+				{
+					R.ValueLabel->SetText(FText::FromString(FormatValue(R, (float)V)));
+				}
+				R.Apply((float)V);
+				++NumParams;
+				break;
+			}
+		}
+	}
+
+	int32 NumChecks = 0;
+	if (Root->HasTypedField<EJson::Object>(TEXT("checks")))
+	{
+		const TSharedPtr<FJsonObject> CheckObj = Root->GetObjectField(TEXT("checks"));
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : CheckObj->Values)
+		{
+			bool bV = false;
+			if (!KV.Value.IsValid() || !KV.Value->TryGetBool(bV))
+			{
+				continue;
+			}
+			for (FCheckRow& C : Checks)
+			{
+				if (C.Label != KV.Key)
+				{
+					continue;
+				}
+				C.bLast = bV;
+				if (C.Box.IsValid())
+				{
+					C.Box->SetIsChecked(bV);
+				}
+				C.Apply(bV);
+				++NumChecks;
+				break;
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[MaterialBuilder] Loaded %d params, %d checks from %s"),
+		NumParams, NumChecks, *Path);
+}
+
 // ── Страницы вкладок ─────────────────────────────────────────────────────────
 
 TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 {
+	BuildingTab = Tab;
 	USunStarVisualComponent* S = Star.Get();
 	const FSunStarVisualConfig C = S ? S->GetConfig() : FSunStarVisualConfig();
 
@@ -1127,7 +1316,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 						L->SetIntensity(V);
 					}
 				}
-			}));
+			}, TEXT("LightIntensity")));
 		AddL(AddSliderRow(TEXT("Радиус затухания"), 1.0e6f, 1.0e22f, true,
 			(float)C.LightAttenuationRadius, EValueFmt::Exp3, TEXT(""),
 			[W](float V)
@@ -1139,7 +1328,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 						L->SetAttenuationRadius(V);
 					}
 				}
-			}));
+			}, TEXT("LightAttenuationRadius")));
 		AddL(AddCheckRow(TEXT("Свет включён"), bLightOn,
 			[W](bool b)
 			{
@@ -1170,42 +1359,42 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 			{
 				SurfaceScale = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellSurface")));
 		AddL(AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
 			ShellChromo, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyShells](float V)
 			{
 				ShellChromo = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellChromo")));
 		AddL(AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
 			ShellProm, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyShells](float V)
 			{
 				ShellProm = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellProm")));
 		AddL(AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
 			ShellCorona, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyShells](float V)
 			{
 				ShellCorona = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellCorona")));
 		AddL(AddSliderRow(TEXT("Glow"), 1.5f, 5.0f, false,
 			ShellGlow, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyShells](float V)
 			{
 				ShellGlow = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellGlow")));
 		AddL(AddSliderRow(TEXT("Flare"), 0.99f, 1.05f, false,
 			ShellFlare, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyShells](float V)
 			{
 				ShellFlare = V;
 				ApplyShells();
-			}));
+			}, TEXT("ShellFlare")));
 
 		AddR(SectionHeader(TEXT("ПОСТ-ПРОЦЕСС")));
 		AddR(AddCheckRow(TEXT("Пост-процесс солнца"), C.bEnablePostProcess,
@@ -1304,19 +1493,19 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ФОТОСФЕРА OLD (Custom/Surface.ush)")));
 		AddL(AddSliderRow(TEXT("Температура"), 2500.f, 12000.f, false,
 			(float)C.SurfaceTemperature, EValueFmt::Dec0, TEXT(" K"),
-			LegacyScalar(TEXT("SurfaceTemperature"))));
+			LegacyScalar(TEXT("SurfaceTemperature")), TEXT("SurfaceTemperature")));
 		AddL(AddSliderRow(TEXT("Грануляция: масштаб"), 0.2f, 4.0f, true,
 			(float)C.GranulationScale, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("GranulationScale"))));
+			LegacyScalar(TEXT("GranulationScale")), TEXT("GranulationScale")));
 		AddL(AddSliderRow(TEXT("Грануляция: контраст"), 0.0f, 1.0f, false,
 			(float)C.GranulationContrast, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("GranulationContrast"))));
+			LegacyScalar(TEXT("GranulationContrast")), TEXT("GranulationContrast")));
 		AddL(AddSliderRow(TEXT("Вращение"), 1.0e-4f, 10.0f, true,
 			(float)C.RotationSpeedDegPerSec, EValueFmt::G4, TEXT(" °/s"),
-			LegacyScalar(TEXT("RotationSpeed"))));
+			LegacyScalar(TEXT("RotationSpeed")), TEXT("RotationSpeed")));
 		AddL(AddSliderRow(TEXT("Гранулы: скорость жизни"), 0.0f, 0.5f, false,
 			0.05f, EValueFmt::Dec2, TEXT("/s"),
-			LegacyScalar(TEXT("GranSpeed"))));
+			LegacyScalar(TEXT("GranSpeed")), TEXT("GranSpeed")));
 		break;
 	}
 
@@ -1335,13 +1524,13 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("КОРОНА OLD (Custom/Corona.ush)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 3.0f, false,
 			(float)C.CoronaIntensity, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("CoronaIntensity"))));
+			LegacyScalar(TEXT("CoronaIntensity")), TEXT("CoronaIntensity")));
 		AddL(AddSliderRow(TEXT("Охват (радиусы)"), 1.0f, 6.0f, false,
 			(float)C.CoronaExtent, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("CoronaExtent"))));
+			LegacyScalar(TEXT("CoronaExtent")), TEXT("CoronaExtent")));
 		AddL(AddSliderRow(TEXT("Температура короны"), 1.0e5f, 1.0e7f, true,
 			(float)C.CoronaTemperature, EValueFmt::Exp3, TEXT(" K"),
-			LegacyScalar(TEXT("CoronaTemperature"))));
+			LegacyScalar(TEXT("CoronaTemperature")), TEXT("CoronaTemperature")));
 		break;
 	}
 
@@ -1360,7 +1549,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ХРОМОСФЕРА OLD (Custom/Chromosphere.ush)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
 			(float)C.ChromosphereIntensity, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("ChromosphereIntensity"))));
+			LegacyScalar(TEXT("ChromosphereIntensity")), TEXT("ChromosphereIntensity")));
 		break;
 	}
 
@@ -1379,7 +1568,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ПРОТУБЕРАНЦЫ OLD (Custom/Prominence.ush)")));
 		AddL(AddSliderRow(TEXT("Яркость"), 0.0f, 30.0f, false,
 			(float)C.ProminenceIntensity, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("ProminenceIntensity"))));
+			LegacyScalar(TEXT("ProminenceIntensity")), TEXT("ProminenceIntensity")));
 		break;
 	}
 
@@ -1398,7 +1587,7 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 		AddL(SectionHeader(TEXT("ОПТИКА OLD (Custom/Optical.ush)")));
 		AddL(AddSliderRow(TEXT("GodRay (лучи)"), 0.0f, 3.0f, false,
 			(float)C.GodRayIntensity, EValueFmt::Dec2, TEXT(""),
-			LegacyScalar(TEXT("GodRayIntensity"))));
+			LegacyScalar(TEXT("GodRayIntensity")), TEXT("GodRayIntensity")));
 		break;
 	}
 
@@ -1427,28 +1616,28 @@ TSharedRef<SWidget> UMaterialBuilderPanel::BuildTabPage(ETab Tab)
 			{
 				LegacySurfaceScale = V;
 				ApplyLegacyShells();
-			}));
+			}, TEXT("ShellSurface")));
 		AddL(AddSliderRow(TEXT("Хромосфера"), 1.0f, 1.35f, false,
 			LegacyChromosphereScale, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyLegacyShells](float V)
 			{
 				LegacyChromosphereScale = V;
 				ApplyLegacyShells();
-			}));
+			}, TEXT("ShellChromo")));
 		AddL(AddSliderRow(TEXT("Протуберанцы"), 1.0f, 2.5f, false,
 			LegacyProminenceScale, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyLegacyShells](float V)
 			{
 				LegacyProminenceScale = V;
 				ApplyLegacyShells();
-			}));
+			}, TEXT("ShellProm")));
 		AddL(AddSliderRow(TEXT("Корона"), 1.1f, 4.0f, false,
 			LegacyCoronaScale, EValueFmt::Dec2, TEXT("×"),
 			[this, ApplyLegacyShells](float V)
 			{
 				LegacyCoronaScale = V;
 				ApplyLegacyShells();
-			}));
+			}, TEXT("ShellCorona")));
 
 		AddR(SectionHeader(TEXT("ПОСТ-ПРОЦЕСС OLD")));
 		AddR(AddCheckRow(TEXT("Старая оптика (PP-old)"), bLPP,
