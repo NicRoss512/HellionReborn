@@ -91,6 +91,7 @@ private:
 		FString Unit;             // единица измерения в подписи
 		float LastT = 0.0f;       // последнее применённое положение (0..1)
 		FName Param;              // имя MID-параметра (для пресетов; NAME_None если не scalar)
+		ETab RowTab = ETab::Surface;   // страница построения (ключ Save/Load, Old.-префикс)
 		/** Общее текущее значение (слайдер ↔ числовой ввод). */
 		TSharedPtr<float> Value;
 		TSharedPtr<SSlider> Slider;
@@ -103,6 +104,7 @@ private:
 	struct FCheckRow
 	{
 		bool bLast = false;
+		FString Label;             // подпись строки — ключ Save/Load
 		TSharedPtr<SCheckBox> Box;
 		TFunction<void(bool)> Apply;
 	};
@@ -127,6 +129,12 @@ private:
 	// Пресеты (§sandbox USunMaterialManager::ApplyPreset):0..5 = CalmSun, ActiveSun,
 	// SolarMaximum, RedDwarf, BlueGiant, RedGiant. Пишет MID + синхронизирует слайдеры.
 	void ApplySunPreset(int32 Index);
+
+	// Save/Load состояния панели: фиксированный JSON-файл (2 кнопки в верхней панели)
+	FString GetStatePath() const;
+	static FString StateKey(const FSliderRow& R);
+	void SaveState();
+	void LoadState();
 
 	// Вкладки
 	void SetActiveTab(ETab Tab);
@@ -187,6 +195,7 @@ private:
 
 	// Вкладка и объект (переживают F1 — члены, не пересоздаются)
 	ETab ActiveTab = ETab::Surface;
+	ETab BuildingTab = ETab::Surface; // страница, строящаяся прямо сейчас (тег строк)
 	int32 ActiveObject = 0;      // 0 = Hellion, далее — заглушки планет
 	TSharedPtr<class SWidget> ObjectBar;
 	TSharedPtr<class SWidget> TreeBox;
