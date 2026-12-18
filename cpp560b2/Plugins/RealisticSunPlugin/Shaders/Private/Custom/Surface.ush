@@ -17,14 +17,22 @@ float cosA = cos(ang);
 float sinA = sin(ang);
 float3 rot = float3(dir.x * cosA - dir.y * sinA, dir.x * sinA + dir.y * cosA, dir.z);
 
-// — грануляция: клетки (Worley F1) — яркие центры, тёмные дорожки. 2 октавы. —
-// Гранулы: прогрессия фазы по времени (живая текстура, без сноса позиции).
-	// GranSpeed — параметр из панели (0 = статика).
-	float3 wq = rot * (22.0 * max(GranScale, 0.05)); // без сноса по Z: кипение делаем в самих клетках
-float3 wi = floor(wq);
-float3 wf = frac(wq);
-float wF1 = 8.0;
-float wF2 = 8.0;
+// — грануляция: эволюционирующее поле гранул (модель GPT) —
+// домен-варп → движущиеся центры → пульсирующие радиусы → огибающая жизни
+// (гранулы рождаются и умирают) → G=smoothstep(w1-w2) тёмные дорожки → фактура.
+float gLife = Time * GranSpeed; // 0 = статика; все скорости масштабируются слайдером
+float3 gQ0 = rot * (22.0 * max(GranScale, 0.05));
+
+// 1) домен-варп: координаты искажаются движущимся полем — границы «течь»
+float3 gQ = gQ0 + 0.06 * sin(float3(
+	dot(gQ0, float3(1.3, 2.1, 0.7)) + gLife * 0.6,
+	dot(gQ0, float3(0.9, 1.7, 2.3)) + gLife * 0.5,
+	dot(gQ0, float3(2.2, 0.8, 1.5)) + gLife * 0.7));
+
+float3 gwi = floor(gQ);
+float3 gwf = frac(gQ);
+float gW1 = 0.0;
+float gW2 = 0.0;
 for (int wz = -1; wz <= 1; wz++)
 {
 	for (int wy = -1; wy <= 1; wy++)
@@ -32,47 +40,88 @@ for (int wz = -1; wz <= 1; wz++)
 		for (int wx = -1; wx <= 1; wx++)
 		{
 			float3 woff = float3(wx, wy, wz);
-			float3 wh = frac(sin(float3(
-				dot(wi + woff, float3(127.1, 311.7, 74.7)),
-				dot(wi + woff, float3(269.5, 183.3, 246.1)),
-				dot(wi + woff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
-			// кипение на месте: центры клеток качаются с фазой клетки — изотропно, без потока
-			float3 whb = frac(wh + 0.30 * sin(Time * GranSpeed * 4.0 + wh * 6.2831853));
-			float wd = length(woff + whb - wf);
-			if (wd < wF1) { wF2 = wF1; wF1 = wd; } else if (wd < wF2) { wF2 = wd; }
+			float3 gcell = gwi + woff;
+			// два «жизненных» центра ячейки — хеш без коллизий
+			float3 ghA = frac(sin(float3(
+				dot(gcell, float3(127.1, 311.7, 74.7)),
+				dot(gcell, float3(269.5, 183.3, 246.1)),
+				dot(gcell, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			float3 gcellB = gcell + float3(7.7, 3.1, 11.9);
+			float3 ghB = frac(sin(float3(
+				dot(gcellB, float3(127.1, 311.7, 74.7)),
+				dot(gcellB, float3(269.5, 183.3, 246.1)),
+				dot(gcellB, float3(113.5, 271.9, 124.6)))) * 43758.5453);
+			// жизнь: рост → выдержка → падение; фаза своя — жизни соседей перекрываются
+			float gph = frac(ghA.x * 13.7 + ghA.y * 5.3);
+			float glife = frac(gLife * 0.15 + gph);
+			float gL = smoothstep(0.0, 0.18, glife) * (1.0 - smoothstep(0.82, 1.0, glife));
+			// центр мигрирует cA→cB за жизнь (после смерти — новый центр)
+			// и плавно дрейфует — «c_i(t) = c_i0 + A_c N_i(ω_c t)»
+			float3 goff = lerp(ghA, ghB, glife) + 0.18 * sin(gLife * 0.5 + ghA * 6.2831853);
+			// радиус пульсирует: r_i(t) = r0 * (1 + α N_i(ω_r t))
+			float gri = 0.62 * (1.0 + 0.25 * sin(gLife * 0.9 + ghB.x * 6.2831853));
+			// вес: exp[-(d/r)^m], m = 4 — плоское ядро, чёткий край гранулы
+			float gdist = length(gwf - (woff + goff));
+			float gw = gL * exp(-pow(gdist / max(gri, 1e-3), 4.0));
+			if (gw > gW1) { gW2 = gW1; gW1 = gw; } else if (gw > gW2) { gW2 = gw; }
 		}
 	}
 }
-float cell1 = 1.0 - smoothstep(0.08, 0.75, wF1);
-float lane1 = 1.0 - smoothstep(0.0, 0.16, wF2 - wF1); // непрерывная сеть дорожек на границах
+// 2) светлые внутренности, тёмная линия где влияния двух гранул равны:
+//    G = [smoothstep(0, h, w1 - w2)]^γ
+float gG = pow(smoothstep(0.0, 0.14, gW1 - gW2), 1.6);
 
-float3 yq = wq * 3.17 + float3(19.1, 7.3, 31.7);
-float3 yi = floor(yq);
-float3 yf = frac(yq);
-float yF1 = 8.0;
-float yF2 = 8.0;
-for (int yz = -1; yz <= 1; yz++)
-{
-	for (int yy = -1; yy <= 1; yy++)
-	{
-		for (int yx = -1; yx <= 1; yx++)
-		{
-			float3 yoff = float3(yx, yy, yz);
-			float3 yh = frac(sin(float3(
-				dot(yi + yoff, float3(127.1, 311.7, 74.7)),
-				dot(yi + yoff, float3(269.5, 183.3, 246.1)),
-				dot(yi + yoff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
-			float3 yhb = frac(yh + 0.30 * sin(Time * GranSpeed * 6.4 + yh * 6.2831853));
-			float yd = length(yoff + yhb - yf);
-			if (yd < yF1) { yF2 = yF1; yF1 = yd; } else if (yd < yF2) { yF2 = yd; }
-		}
-	}
-}
-float cell2 = 1.0 - smoothstep(0.05, 0.70, yF1);
+// 3) внутренняя фактура: 3 октавы — крупная сильнее, мелкая быстрее
+float3 gN1p = gQ * 3.0 + gLife * 1.1;
+float3 gN1i = floor(gN1p);
+float3 gN1f = frac(gN1p);
+gN1f = gN1f * gN1f * (3.0 - 2.0 * gN1f);
+float3 gN1sd = float3(53.1, 29.7, 11.9);
+float gN1000 = frac(sin(dot(gN1i + float3(0.0, 0.0, 0.0), gN1sd)) * 43758.5453);
+float gN1001 = frac(sin(dot(gN1i + float3(1.0, 0.0, 0.0), gN1sd)) * 43758.5453);
+float gN1010 = frac(sin(dot(gN1i + float3(0.0, 1.0, 0.0), gN1sd)) * 43758.5453);
+float gN1011 = frac(sin(dot(gN1i + float3(1.0, 1.0, 0.0), gN1sd)) * 43758.5453);
+float gN1100 = frac(sin(dot(gN1i + float3(0.0, 0.0, 1.0), gN1sd)) * 43758.5453);
+float gN1101 = frac(sin(dot(gN1i + float3(1.0, 0.0, 1.0), gN1sd)) * 43758.5453);
+float gN1110 = frac(sin(dot(gN1i + float3(0.0, 1.0, 1.0), gN1sd)) * 43758.5453);
+float gN1111 = frac(sin(dot(gN1i + float3(1.0, 1.0, 1.0), gN1sd)) * 43758.5453);
+float gN1N = lerp(lerp(gN1000, gN1100, gN1f.x), lerp(gN1010, gN1110, gN1f.x), gN1f.y),
+	lerp(lerp(gN1001, gN1101, gN1f.x), lerp(gN1011, gN1111, gN1f.x), gN1f.y), gN1f.z);
+float3 gN2p = gQ * 9.0 - gLife * 1.9;
+float3 gN2i = floor(gN2p);
+float3 gN2f = frac(gN2p);
+gN2f = gN2f * gN2f * (3.0 - 2.0 * gN2f);
+float3 gN2sd = float3(17.7, 61.3, 43.9);
+float gN2000 = frac(sin(dot(gN2i + float3(0.0, 0.0, 0.0), gN2sd)) * 43758.5453);
+float gN2001 = frac(sin(dot(gN2i + float3(1.0, 0.0, 0.0), gN2sd)) * 43758.5453);
+float gN2010 = frac(sin(dot(gN2i + float3(0.0, 1.0, 0.0), gN2sd)) * 43758.5453);
+float gN2011 = frac(sin(dot(gN2i + float3(1.0, 1.0, 0.0), gN2sd)) * 43758.5453);
+float gN2100 = frac(sin(dot(gN2i + float3(0.0, 0.0, 1.0), gN2sd)) * 43758.5453);
+float gN2101 = frac(sin(dot(gN2i + float3(1.0, 0.0, 1.0), gN2sd)) * 43758.5453);
+float gN2110 = frac(sin(dot(gN2i + float3(0.0, 1.0, 1.0), gN2sd)) * 43758.5453);
+float gN2111 = frac(sin(dot(gN2i + float3(1.0, 1.0, 1.0), gN2sd)) * 43758.5453);
+float gN2N = lerp(lerp(gN2000, gN2100, gN2f.x), lerp(gN2010, gN2110, gN2f.x), gN2f.y),
+	lerp(lerp(gN2001, gN2101, gN2f.x), lerp(gN2011, gN2111, gN2f.x), gN2f.y), gN2f.z);
+float3 gN3p = gQ * 24.0 + gLife * 3.1;
+float3 gN3i = floor(gN3p);
+float3 gN3f = frac(gN3p);
+gN3f = gN3f * gN3f * (3.0 - 2.0 * gN3f);
+float3 gN3sd = float3(91.1, 13.7, 71.3);
+float gN3000 = frac(sin(dot(gN3i + float3(0.0, 0.0, 0.0), gN3sd)) * 43758.5453);
+float gN3001 = frac(sin(dot(gN3i + float3(1.0, 0.0, 0.0), gN3sd)) * 43758.5453);
+float gN3010 = frac(sin(dot(gN3i + float3(0.0, 1.0, 0.0), gN3sd)) * 43758.5453);
+float gN3011 = frac(sin(dot(gN3i + float3(1.0, 1.0, 0.0), gN3sd)) * 43758.5453);
+float gN3100 = frac(sin(dot(gN3i + float3(0.0, 0.0, 1.0), gN3sd)) * 43758.5453);
+float gN3101 = frac(sin(dot(gN3i + float3(1.0, 0.0, 1.0), gN3sd)) * 43758.5453);
+float gN3110 = frac(sin(dot(gN3i + float3(0.0, 1.0, 1.0), gN3sd)) * 43758.5453);
+float gN3111 = frac(sin(dot(gN3i + float3(1.0, 1.0, 1.0), gN3sd)) * 43758.5453);
+float gN3N = lerp(lerp(gN3000, gN3100, gN3f.x), lerp(gN3010, gN3110, gN3f.x), gN3f.y),
+	lerp(lerp(gN3001, gN3101, gN3f.x), lerp(gN3011, gN3111, gN3f.x), gN3f.y), gN3f.z);
+float gTex = (gN1 - 0.5) * 0.45 + (gN2 - 0.5) * 0.28 + (gN3 - 0.5) * 0.16;
 
-float granMix = cell1 * 0.72 + cell2 * 0.42;
-float lane = lane1 * (1.0 - cell1 * 0.5);
-float gmod = (1.0 + (granMix - 0.55) * 2.0 * GranContrast) * (1.0 - 0.85 * lane);
+// 4) T → яркость: тёмно-коричневые тени → янтарные дорожки → золотые ядра → почти белые
+float gT = (0.22 + 1.15 * gG) * (1.0 + gTex * GranContrast * 2.2);
+float gmod = max(gT, 0.0);
 
 // — активные зоны: низкочастотный пояс → пятна кластерами (группы пятен) —
 float3 aq = rot * 2.1 + float3(5.1, 2.7, 9.9);
