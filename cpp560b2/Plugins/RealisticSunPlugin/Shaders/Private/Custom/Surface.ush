@@ -20,10 +20,11 @@ float3 rot = float3(dir.x * cosA - dir.y * sinA, dir.x * sinA + dir.y * cosA, di
 // — грануляция: клетки (Worley F1) — яркие центры, тёмные дорожки. 2 октавы. —
 // Гранулы: прогрессия фазы по времени (живая текстура, без сноса позиции).
 	// GranSpeed — параметр из панели (0 = статика).
-	float3 wq = rot * (22.0 * max(GranScale, 0.05)) + float3(0.0, 0.0, Time * GranSpeed);
+	float3 wq = rot * (22.0 * max(GranScale, 0.05)); // без сноса по Z: кипение делаем в самих клетках
 float3 wi = floor(wq);
 float3 wf = frac(wq);
 float wF1 = 8.0;
+float wF2 = 8.0;
 for (int wz = -1; wz <= 1; wz++)
 {
 	for (int wy = -1; wy <= 1; wy++)
@@ -35,17 +36,21 @@ for (int wz = -1; wz <= 1; wz++)
 				dot(wi + woff, float3(127.1, 311.7, 74.7)),
 				dot(wi + woff, float3(269.5, 183.3, 246.1)),
 				dot(wi + woff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
-			wF1 = min(wF1, length(woff + wh - wf));
+			// кипение на месте: центры клеток качаются с фазой клетки — изотропно, без потока
+			float3 whb = frac(wh + 0.30 * sin(Time * GranSpeed * 4.0 + wh * 6.2831853));
+			float wd = length(woff + whb - wf);
+			if (wd < wF1) { wF2 = wF1; wF1 = wd; } else if (wd < wF2) { wF2 = wd; }
 		}
 	}
 }
 float cell1 = 1.0 - smoothstep(0.08, 0.75, wF1);
-float lane1 = smoothstep(0.48, 0.85, wF1);
+float lane1 = 1.0 - smoothstep(0.0, 0.16, wF2 - wF1); // непрерывная сеть дорожек на границах
 
 float3 yq = wq * 3.17 + float3(19.1, 7.3, 31.7);
 float3 yi = floor(yq);
 float3 yf = frac(yq);
 float yF1 = 8.0;
+float yF2 = 8.0;
 for (int yz = -1; yz <= 1; yz++)
 {
 	for (int yy = -1; yy <= 1; yy++)
@@ -57,7 +62,9 @@ for (int yz = -1; yz <= 1; yz++)
 				dot(yi + yoff, float3(127.1, 311.7, 74.7)),
 				dot(yi + yoff, float3(269.5, 183.3, 246.1)),
 				dot(yi + yoff, float3(113.5, 271.9, 124.6)))) * 43758.5453);
-			yF1 = min(yF1, length(yoff + yh - yf));
+			float3 yhb = frac(yh + 0.30 * sin(Time * GranSpeed * 6.4 + yh * 6.2831853));
+			float yd = length(yoff + yhb - yf);
+			if (yd < yF1) { yF2 = yF1; yF1 = yd; } else if (yd < yF2) { yF2 = yd; }
 		}
 	}
 }
@@ -65,7 +72,7 @@ float cell2 = 1.0 - smoothstep(0.05, 0.70, yF1);
 
 float granMix = cell1 * 0.72 + cell2 * 0.42;
 float lane = lane1 * (1.0 - cell1 * 0.5);
-float gmod = (1.0 + (granMix - 0.55) * 1.6 * GranContrast) * (1.0 - 0.45 * lane);
+float gmod = (1.0 + (granMix - 0.55) * 2.0 * GranContrast) * (1.0 - 0.85 * lane);
 
 // — активные зоны: низкочастотный пояс → пятна кластерами (группы пятен) —
 float3 aq = rot * 2.1 + float3(5.1, 2.7, 9.9);

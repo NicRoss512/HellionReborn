@@ -144,7 +144,7 @@ static FString BuildSurfaceLayerCode()
 		TEXT("Granulation return"));
 	Code += TEXT("// --- Mat_Granulation ---\n") + Gran + TEXT("\n");
 	Code = ReplaceOrWarn(Code,
-		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 0.25), 3, 2.2, 0.45)"),
+		TEXT("FBM(spherePos * Scale * 3.0 + 0.2 * float3(sin(Time * Speed * 6.0 + 0.7), sin(Time * Speed * 5.0 + 2.9), sin(Time * Speed * 7.0 + 5.1)), 3, 2.2, 0.45)"),
 		TEXT("FBM(spherePos * Scale * 3.0 + float3(0,0,Time * Speed * 0.25), effectiveOctaves, 2.2, 0.45)"),
 		TEXT("Granulation FBM"));
 
